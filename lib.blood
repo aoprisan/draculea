@@ -95,14 +95,12 @@ priv fn Life.drain(mut l: Life, mut into: std.bytes.Bytes) fails { std.sys.IoErr
 /// Waits for at most `within_ns` for something to happen. Puts what the son said into `words`.
 priv fn Life.look(mut l: Life, w: Watch, within_ns: u64, mut words: Vec<u8>) -> Look needs { std.sys.Clock } fails { std.sys.IoError } {
     let into = std.bytes.Bytes.new()
-    let closed = false
-    let got = l.child.read_stdout_within(mut into, within_ns) catch {
+    let open = (l.child.read_stdout_within(mut into, within_ns) catch {
         std.sys.IoError { kind: .TimedOut, .. } => 1
         e => fail e
-    }
-    // It closed its output. Mostly that is its end, but a daemon may do so and go on.
-    if got == 0 { closed = true }
-    let exit = if closed { l.child.wait_within(within_ns)? } else { l.child.try_wait()? }
+    }) > 0
+    // If it closed its output, that is mostly its end, but a daemon may do so and go on.
+    let exit = if open { l.child.try_wait()? } else { l.child.wait_within(within_ns)? }
     // After the question whether it is dead, or its last words could be lost. And before judging its
     // silence, which is real only if no sign is waiting in the pipe.
     l.drain(mut into)?
