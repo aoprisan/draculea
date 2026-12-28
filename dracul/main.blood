@@ -1,0 +1,114 @@
+/// Supervises any program from a shell: `dracul --silence 5 --restarts 2 -- ./program args`.
+namespace dracul
+
+/// Keep a program alive: kill it when it hangs, restart it when it dies
+@derive(cli.Command)
+@cli.Command(name: "dracul", version: "0.1.0", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program.\nSIGTERM, SIGINT, SIGHUP and SIGQUIT stop the program politely.")
+struct Orders {
+    @cli.Command(help: "Kill the program when it writes nothing for this long (default: never)", value_name: "SECONDS")
+    silence: Option<f64>,
+    @cli.Command(help: "Count only draculea's beats as signs of life, not other output")
+    beat: bool,
+    @cli.Command(help: "Time until the first sign of life (default: 10, or --silence if that is longer)", value_name: "SECONDS")
+    boot: Option<f64>,
+    @cli.Command(help: "Time to leave after a polite request, before the kill", default: "5", value_name: "SECONDS")
+    mercy: f64,
+    @cli.Command(help: "Restarts allowed within --window", default: "2", value_name: "N")
+    restarts: u64,
+    @cli.Command(help: "The time in which restarts are counted", default: "60", value_name: "SECONDS")
+    window: f64,
+    @cli.Command(help: "Wait before the first restart. Doubles with every death in a row, up to 5 seconds", default: "0.1", value_name: "SECONDS")
+    backoff: f64,
+    @cli.Command(help: "Restart the program also after exit code 0")
+    forever: bool,
+    @cli.Command(positional: true, help: "The program and its arguments", trailing_var_arg: true)
+    program: Vec<str>,
+}
+
+/// A year. Enough for anyone, and far from the largest number of nanoseconds.
+const MOST_SECONDS: f64 = 31536000.0
+
+priv fn span(name: str, seconds: f64) -> std.time.Duration fails { cli.Usage } {
+    // Written so that NaN is refused as well.
+    if !(seconds >= 0.0 && seconds <= MOST_SECONDS) { fail cli.refuse("error: --$name must be between 0 and 31536000 seconds") }
+    std.time.nanos((seconds * 1000000000.0).to_u64())
+}
+
+priv fn policy_of(o: Orders) -> draculea.Policy fails { cli.Usage } {
+    draculea.Policy { max_restarts: o.restarts, window: span("window", o.window)?, backoff: span("backoff", o.backoff)? }
+}
+
+priv fn watch_of(o: Orders) -> draculea.Watch fails { cli.Usage } {
+    let w = draculea.Watch { mercy: span("mercy", o.mercy)?, forever: o.forever }
+    if o.silence is .Some(s) { w.silence = span("silence", s)? }
+    w.sign = if o.beat { .Beat } else if o.silence.is_some() { .Output } else { .None }
+    // Somebody who allows a minute of silence does not expect the first word within ten seconds.
+    if w.silence.ns > w.boot.ns { w.boot = w.silence }
+    if o.boot is .Some(b) { w.boot = span("boot", b)? }
+    w
+}
+
+/// The father's own words. A closed standard error must not kill him: the son would be left alone.
+priv fn say(line: str) needs { std.sys.Stdio } {
+    let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str("dracul: $line\n"))
+}
+
+priv fn ms(d: std.time.Duration) -> i64 { d.ns / 1000000 }
+
+priv fn describe(d: draculea.Death) -> str {
+    match d {
+        .Code(code) => "exit code $code"
+        .Signal(number) => "signal $number"
+        .Silent(quiet) => "silent for ${ms(quiet)} ms, killed"
+        .Unborn(why) => "could not be started: ${why.message()}"
+        .Unknown => "gone, nobody knows how"
+    }
+}
+
+/// Reigns until the program is done, exiled or stopped. Gives the exit code.
+priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, asked: std.sys.SignalWatcher) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
+    // Atomic only because both closures below need it.
+    let deaf = std.sync.Atomic.new(false)
+    let lives: u64 = 0
+    let fate = draculea.reign(policy, watch, { _ =>
+        let c = std.sys.command(o.program[0])
+        c.args = o.program.slice(1, o.program.len())
+        c
+    }, { => deaf.load(.SeqCst) || (try std.sys.Signals.try_recv(asked)) is .Ok(.Some(_)) }, { news =>
+        match news {
+            // If nobody reads the output any more, there is no point in going on.
+            .Said { bytes, .. } => if (try std.sys.Stdio.write_out_no_sigpipe(bytes)) is .Err(_) { deaf.store(true, .SeqCst) }
+            .Crowned { life, pid } => { lives = life; say("life $life begins, pid $pid") }
+            .Died { life, death, lived } => say("life $life is over after ${ms(lived)} ms: ${describe(death)}")
+            .Waiting { life, wait } => say("life $life in ${ms(wait)} ms")
+        }
+    }) catch {
+        std.sys.IoError { kind, .. } => {
+            say("${o.program[0]}: ${kind.message()}")
+            return if lives == 0 { 2 } else { 1 }
+        }
+    }
+    match fate {
+        .Done(_) => { say("done"); 0 }
+        .Deposed(_) => if deaf.load(.SeqCst) { say("nobody reads the output, stopped"); 1 } else { say("stopped"); 0 }
+        .Exiled { lives, .. } => { say("exiled after $lives ${if lives == 1 { "life" } else { "lives" }}"); 1 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
+        try {
+            let orders = cli.parse<Orders>(std.os.args())?
+            if orders.program.is_empty() { fail cli.refuse("error: which program? Try: dracul --silence 5 -- ./program") }
+            let policy = policy_of(orders)?
+            let watch = watch_of(orders)?
+            // Before the first son is born, or a signal could end the father alone.
+            let asked = std.sys.Signals.open([.Term, .Int, .Hup, .Quit]) catch {
+                std.sys.IoError { kind, .. } => { say("cannot listen for signals: ${kind.message()}"); return 1 }
+            }
+            let code = rule(orders, policy, watch, asked)
+            let _ = try std.sys.Signals.close(move asked)
+            code
+        } catch { u => cli.report(u) }
+    }
+}

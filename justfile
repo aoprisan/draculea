@@ -27,4 +27,13 @@ demo:
 orphan:
     tools/orphan.sh
 
-ci: fetch check test orphan
+# The command `dracul` with real signals
+signals:
+    tools/dracul.sh
+
+# Install `dracul` into ~/.local/bin
+install:
+    mkdir -p ~/.local/bin
+    blood build dracul.main --release -o ~/.local/bin/dracul
+
+ci: fetch check test orphan signals

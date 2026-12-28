@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Tests the command `dracul` with real signals. All cases run at the same time.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+. tools/lib.sh
+blood build dracul.main -o "$tmp/dracul" >/dev/null
+blood build trials.ancestor.main -o "$tmp/ancestor" >/dev/null
+dracul=$tmp/dracul
+
+# Starts dracul in the background: $father, and its words in $err, the son's in $out.
+start() {
+    out=$tmp/$case.out err=$tmp/$case.err
+    "$dracul" "$@" >"$out" 2>"$err" &
+    father=$!
+}
+# Waits for the father and compares its exit code with $1.
+leaves_with() {
+    local code=0
+    within 15 gone "$father" || { kill -9 "$father"; echo "the father did not leave"; return 1; }
+    wait "$father" || code=$?
+    [ "$code" = "$1" ] || { echo "exit code $code instead of $1"; return 1; }
+}
+son_of() { sed -n "s/^dracul: life $1 begins, pid //p" "$err"; }
+family() { sed -n 's/^son \([0-9]*\) grandson \([0-9]*\)$/\1 \2/p' "$err" | head -1; }
+
+# A son that says goodbye when it is asked to leave.
+polite='trap "echo farewell; exit 0" TERM; echo ready; while :; do sleep 0.02; done'
+
+stops_politely() {
+    start -- sh -c "$polite"
+    within 5 says "$out" ready
+    son=$(son_of 1)
+    kill "-$1" "$father"
+    leaves_with 0
+    says "$out" farewell && says "$err" 'dracul: stopped' && gone "$son"
+}
+case_term() { stops_politely TERM; }
+case_int() { stops_politely INT; }
+case_hup() { stops_politely HUP; }
+case_quit() { stops_politely QUIT; }
+
+case_no_mercy_for_the_deaf() {
+    start --mercy 0.5 -- sh -c 'trap "" TERM; echo ready; while :; do sleep 0.02; done'
+    within 5 says "$out" ready
+    kill -TERM "$father"
+    leaves_with 0
+    gone "$(son_of 1)"
+}
+case_stop_while_waiting() {
+    start --backoff 60 -- false
+    within 5 says "$err" 'life 2 in'
+    kill -TERM "$father"
+    leaves_with 0
+}
+case_done() { start -- true; leaves_with 0; }
+case_exiled() { start --restarts 1 --backoff 0.01 -- false; leaves_with 1; says "$err" 'exiled after 2 lives'; }
+case_usage() { start --silence soon -- true; leaves_with 2; }
+case_no_program() { start; leaves_with 2; }
+case_missing_program() { start -- /no/such/program; leaves_with 2; }
+case_silence() { start --silence 0.5 --boot 0.5 --restarts 0 -- sleep 60; leaves_with 1; says "$err" 'silent for'; }
+case_output_passes_through() {
+    start -- sh -c 'printf "one\ntwo"; echo complaint >&2'
+    leaves_with 0
+    [ "$(cat "$out")" = "$(printf 'one\ntwo')" ] && says "$err" '^complaint$'
+}
+case_nobody_reads() {
+    local code=0
+    "$dracul" --mercy 1 -- sh -c 'while :; do echo busy; sleep 0.01; done' 2>"$tmp/$case.err" | head -1 >/dev/null || code=${PIPESTATUS[0]}
+    [ "$code" = 1 ] && says "$tmp/$case.err" 'nobody reads'
+}
+
+# ---- grandchildren ----
+born() { within 5 says "$err" grandson; read -r son grandson <<<"$(family)"; alive "$son" && alive "$grandson"; }
+
+case_grandson_dies_with_a_killed_son() {
+    start --beat --restarts 0 -- "$tmp/ancestor"
+    born
+    kill -9 "$son"
+    leaves_with 1
+    gone "$grandson"
+}
+case_grandson_dies_with_a_stopped_son() {
+    start --beat --mercy 0.5 -- "$tmp/ancestor"
+    born
+    kill -TERM "$father"
+    leaves_with 0
+    gone "$son" && gone "$grandson"
+}
+case_grandson_dies_with_a_hung_son() {
+    start --beat --silence 1 --restarts 0 -- "$tmp/ancestor"
+    born
+    kill -STOP "$son"
+    leaves_with 1
+    says "$err" 'silent for' && gone "$son" && gone "$grandson"
+}
+case_grandson_dies_with_the_father() {
+    start --beat -- "$tmp/ancestor"
+    born
+    kill -9 "$father"
+    wait "$father" 2>/dev/null || true
+    if ! within 3 gone "$grandson"; then kill -9 "$grandson"; echo 'the grandson lives'; return 1; fi
+    gone "$son"
+}
+
+# ---- a father that was stopped ----
+case_stopped_father() {
+    start --beat --silence 1 -- "$tmp/ancestor"
+    born
+    kill -STOP "$father"; sleep 2.5; kill -CONT "$father"
+    sleep 1.5
+    kill -TERM "$father"
+    leaves_with 0
+    ! says "$err" 'life 1 is over'
+}
+# As when a whole container is frozen. The father wakes first, when the son could not beat yet.
+case_stopped_father_and_son() {
+    start --beat --silence 1 -- "$tmp/ancestor"
+    born
+    kill -STOP "$father" "$son"; sleep 2.5; kill -CONT "$father"; sleep 0.4; kill -CONT "$son"
+    sleep 1
+    kill -TERM "$father"
+    leaves_with 0
+    ! says "$err" 'life 1 is over'
+}
+
+names=$(declare -F | sed -n 's/^declare -f case_//p')
+# Not all at once: a crowded machine would test its patience, not ours.
+jobs_at_once=${JOBS:-8}
+for case in $names; do
+    while [ "$(jobs -rp | wc -l)" -ge "$jobs_at_once" ]; do sleep 0.02; done
+    ( set +e; ( set -e; "case_$case" ) >"$tmp/$case.why" 2>&1; echo $? >"$tmp/$case.code" ) &
+done
+wait
+failed=0
+for case in $names; do
+    if [ "$(cat "$tmp/$case.code")" != 0 ]; then
+        failed=$((failed + 1))
+        echo "FAILED: $case" >&2
+        cat "$tmp/$case.why" "$tmp/$case.err" >&2
+    fi
+done
+echo "dracul: $(echo "$names" | wc -l | tr -d ' ') cases, $failed failed"
+[ "$failed" = 0 ]

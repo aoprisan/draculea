@@ -1,0 +1,5 @@
+Package {
+    name: "trials"
+    caps: [.Clock, .Process, .Scheduler, .Stdio, .Env]
+    deps: [Dep { name: "draculea", source: .Path { path: ".." }, caps: [.Clock, .Process, .Scheduler, .Stdio] }]
+}

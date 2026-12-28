@@ -1,0 +1,31 @@
+namespace dracul
+
+priv fn orders(args: Vec<str>) -> Orders fails { cli.Usage } { cli.parse<Orders>(args)? }
+
+test "everything after the program is its own" {
+    let o = orders(["--silence", "5", "--restarts", "7", "--", "./program", "--silence", "9", "-x"])?
+    assert o.program == ["./program", "--silence", "9", "-x"]
+    assert o.restarts == 7
+    assert orders(["./program", "--forever"])?.program == ["./program", "--forever"]
+}
+
+test "what counts as a sign follows from the flags" {
+    assert watch_of(orders(["x"])?)?.sign == .None
+    assert watch_of(orders(["--silence", "0.5", "x"])?)?.sign == .Output
+    assert watch_of(orders(["--silence", "0.5", "x"])?)?.silence == std.time.millis(500)
+    assert watch_of(orders(["--beat", "x"])?)?.sign == .Beat
+}
+
+test "a long silence also allows a long start" {
+    assert watch_of(orders(["--silence", "60", "x"])?)?.boot == std.time.seconds(60)
+    assert watch_of(orders(["--silence", "60", "--boot", "3", "x"])?)?.boot == std.time.seconds(3)
+    assert watch_of(orders(["--silence", "1", "x"])?)?.boot == std.time.seconds(10)
+}
+
+test "nonsense is refused" {
+    for bad in ["-1", "nan", "inf", "1e300"] {
+        assert (try span("mercy", std.num.parse_f64(bad) ?? 0.0 - 1.0)).is_err()
+    }
+    assert (try orders(["--silence", "soon", "x"])).is_err()
+    assert (try orders(["--no-such-flag", "x"])).is_err()
+}

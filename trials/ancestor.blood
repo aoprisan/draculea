@@ -1,0 +1,22 @@
+/// A son for the scripts in `tools/`. It starts a child of its own, prints both process ids and
+/// beats every 300 ms until somebody ends it.
+namespace trials.ancestor
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        draculea.heir { =>
+            let c = std.sys.command("/bin/sleep")
+            c.args = ["300"]
+            let opts = std.sys.SpawnOptions { stdin: .Null, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+            let child = std.sys.spawn_io(c, opts) catch { std.sys.IoError { .. } => return 1 }
+            std.sys.Stdio.eprintln("son ${std.sys.Process.pid()} grandson ${child.pid()}")
+            for _ in 0u64..1000 {
+                draculea.beat()
+                std.sys.Clock.sleep(std.time.millis(300))
+            }
+            std.sys.IoChild.abort(move child)
+            0
+        }
+        0
+    }
+}
