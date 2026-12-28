@@ -1,0 +1,181 @@
+namespace draculea.model_tests
+
+// Father and son as a small state machine, of which `verify` visits every state. It mirrors the loop
+// in `reign` by hand and does not run it: the tests with real processes do that. What it adds is
+// every order of events: a death during a stop, a failing watch, a father who sleeps.
+
+/// How long the father counts silence before he acts, and how often a healthy son beats at least, in
+/// ticks. The patience is as short as it can be: one beat and one lapse. With 1 the proof fails.
+const PATIENCE: u64 = 2
+const BEAT_EVERY: u64 = 1
+/// The most silence one look can add, like `LAPSE_NS`.
+const LAPSE: u64 = 1
+const MOST_DEATHS: u64 = 2
+/// Longer than any patience.
+const LONG: u64 = 9
+
+@derive(Copy, Eq)
+enum Mutant {
+    None,
+    /// Forgets the son when `stop` says so.
+    DeposesOnlyItself,
+    /// Fails without killing the son when the system no longer lets it watch.
+    FailsWithoutKilling,
+    /// Gives a hung son up for lost and starts the next one beside it.
+    LeavesTheHungAlive,
+    /// Looks at the time only, not into the pipe.
+    JudgesBeforeReading,
+    /// Takes the time in which it was stopped itself for silence.
+    CountsItsOwnAbsence,
+}
+
+@derive(Copy, Eq, Hash)
+enum Father { Bearing, Watching, Resting, Returned }
+
+@derive(Copy, Eq, Hash)
+enum Act {
+    Bear, Stillbirth,
+    /// The son works on, says so, or stops doing either.
+    Beat, Hang, Die,
+    /// Time passes. During a freeze it does so for nobody but the clock.
+    Tick, Freeze,
+    Look, WatchFails, Rest,
+    /// Somebody asks the father to stop.
+    Ask,
+}
+
+@derive(Copy, Eq, Hash)
+struct World {
+    father: Father,
+    alive: u64,
+    hung: bool,
+    /// The son's own time since its last beat.
+    worked: u64,
+    /// A beat waits in the pipe.
+    beat: bool,
+    /// Time since the father looked, and the silence it has counted.
+    away: u64,
+    quiet: u64,
+    asked: bool,
+    frozen_once: bool,
+    deaths: u64,
+    murdered: bool,
+}
+
+@derive(Copy)
+struct Reign { mutant: Mutant }
+
+/// The son is dead. Another one, or the end?
+priv fn mourned(mut w: World) {
+    w.deaths += 1
+    w.father = if w.deaths > MOST_DEATHS { .Returned } else { .Resting }
+}
+
+priv fn killed(mut w: World) {
+    if w.alive > 0 && !w.hung { w.murdered = true }
+    w.alive = 0
+}
+
+impl verify.Model<World, Act> for Reign {
+    fn init(_m: Self, mut out: Vec<World>) {
+        out.push(World {
+            father: .Bearing, alive: 0, hung: false, worked: 0, beat: false, away: 0, quiet: 0,
+            asked: false, frozen_once: false, deaths: 0, murdered: false,
+        })
+    }
+    fn actions(_m: Self, w: World, mut out: Vec<Act>) {
+        // A state that is already wrong needs no successors.
+        if w.alive > 1 || w.murdered || (w.father == .Returned && w.alive > 0) { return }
+        for a in [Act.Bear, .Stillbirth, .Beat, .Hang, .Die, .Tick, .Freeze, .Look, .WatchFails, .Rest, .Ask] { out.push(a) }
+    }
+    fn step(m: Self, w: World, a: Act) -> Option<World> {
+        let next = w
+        let watching = w.father == .Watching
+        let healthy = w.alive > 0 && !w.hung
+        match a {
+            .Bear => {
+                if w.father != .Bearing { return .None }
+                next.father = .Watching
+                next.alive += 1
+                next.hung = false
+                next.worked = 0
+                next.beat = false
+                next.away = 0
+                next.quiet = 0
+            }
+            .Stillbirth => { if w.father != .Bearing { return .None }; mourned(mut next) }
+            .Beat => { if !healthy || w.beat { return .None }; next.beat = true; next.worked = 0 }
+            .Hang => { if !healthy { return .None }; next.hung = true }
+            .Die => { if !healthy { return .None }; next.alive -= 1 }
+            .Tick => {
+                // Healthy means that the next beat comes in time.
+                if healthy && w.worked >= BEAT_EVERY { return .None }
+                if healthy { next.worked += 1 }
+                next.away = std.num.min(LONG, w.away + 1)
+            }
+            .Freeze => { if w.frozen_once { return .None }; next.frozen_once = true; next.away = LONG }
+            .Look => {
+                if !watching { return .None }
+                if w.asked {
+                    // Asked to leave, or killed after `mercy`: that is no murder.
+                    if m.mutant != .DeposesOnlyItself { next.alive = 0 }
+                    next.father = .Returned
+                    return .Some(next)
+                }
+                if w.alive == 0 { mourned(mut next); return .Some(next) }
+                next.away = 0
+                next.quiet = w.quiet + if m.mutant == .CountsItsOwnAbsence { w.away } else { std.num.min(w.away, LAPSE) }
+                if w.beat && m.mutant != .JudgesBeforeReading { next.quiet = 0; next.beat = false }
+                if next.quiet > PATIENCE {
+                    if m.mutant != .LeavesTheHungAlive { killed(mut next) }
+                    mourned(mut next)
+                } else if w.beat { next.quiet = 0; next.beat = false }
+            }
+            .WatchFails => {
+                if !watching { return .None }
+                if m.mutant != .FailsWithoutKilling { next.alive = 0 }
+                next.father = .Returned
+            }
+            .Rest => { if w.father != .Resting { return .None }; next.father = if w.asked { .Returned } else { .Bearing } }
+            .Ask => { if w.asked { return .None }; next.asked = true }
+        }
+        .Some(next)
+    }
+    fn check(_m: Self, w: World, mut broken: Vec<verify.FailureId>) {
+        if w.alive > 1 { broken.push(verify.FailureId.invariant("bear", .Custom("two sons alive"))) }
+        if w.father == .Returned && w.alive > 0 { broken.push(verify.FailureId.invariant("return", .Custom("a son without a father"))) }
+        if w.murdered { broken.push(verify.FailureId.invariant("judge", .Custom("a healthy son was killed"))) }
+    }
+}
+
+impl verify.Named<Act> for Reign {
+    fn action_name(_m: Self, a: Act) -> str {
+        match a {
+            .Bear => "bear", .Stillbirth => "stillbirth", .Beat => "beat", .Hang => "hang", .Die => "die", .Tick => "tick",
+            .Freeze => "freeze", .Look => "look", .WatchFails => "watch fails", .Rest => "rest", .Ask => "ask",
+        }
+    }
+}
+
+priv fn explore(mutant: Mutant) -> verify.Proof<Act> {
+    verify.spec<Reign, World, Act>(Reign { mutant }).try_explore(.{ name: "reign" }).verdict
+}
+
+test "model: at most one son, none after the father has returned, and no healthy one is killed" {
+    explore(.None).assert_proved()
+}
+
+test "model: broken fathers are caught for the right reason" {
+    verify.assert_all_break([
+        verify.breaks("deposes only itself", explore(.DeposesOnlyItself),
+            op: .Some("return"), kind: .Some(.Custom("a son without a father"))),
+        verify.breaks("fails without killing", explore(.FailsWithoutKilling),
+            op: .Some("return"), kind: .Some(.Custom("a son without a father"))),
+        verify.breaks("leaves the hung alive", explore(.LeavesTheHungAlive),
+            op: .Some("bear"), kind: .Some(.Custom("two sons alive"))),
+        verify.breaks("judges before reading", explore(.JudgesBeforeReading),
+            op: .Some("judge"), kind: .Some(.Custom("a healthy son was killed"))),
+        verify.breaks("counts its own absence", explore(.CountsItsOwnAbsence),
+            op: .Some("judge"), kind: .Some(.Custom("a healthy son was killed"))),
+    ])
+}
