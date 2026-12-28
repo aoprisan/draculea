@@ -1,0 +1,52 @@
+namespace draculea
+
+/// What counts as a sign of life.
+@derive(Copy, Eq, Show)
+pub enum Sign {
+    /// None is expected. Only the end of the process counts.
+    None
+    /// Anything the son writes to its standard output. For programs that know nothing of draculea.
+    Output
+    /// Only [[beat]]. A son that still logs but no longer works counts as silent.
+    Beat
+}
+
+/// How to watch over a son.
+@derive(Copy, Eq, Show)
+pub struct Watch {
+    pub sign: Sign = .Beat,
+    /// How long a new son may take until its first sign.
+    pub boot: std.time.Duration = std.time.seconds(10),
+    /// How long it may be silent after that. Give it at least three beats' time.
+    pub silence: std.time.Duration = std.time.seconds(5),
+    /// How long a son that was asked to leave may take before it is killed.
+    pub mercy: std.time.Duration = std.time.seconds(5),
+    /// Restart also after exit code 0. Otherwise that means the work is done.
+    pub forever: bool = false,
+}
+
+/// When a son was last heard and how long it may stay silent. Pure, like [[Restarts]].
+@derive(Copy, Eq, Show)
+pub struct Vigil { priv heard: u64, priv patience: u64 }
+
+pub fn Vigil.new(w: Watch, born: u64) -> Vigil { Vigil { heard: born, patience: ns_of(w.boot) } }
+
+/// Something arrived at `now`: `beat` says whether a beat was among it.
+pub fn Vigil.hear(mut v: Vigil, w: Watch, now: u64, beat: bool) {
+    let counts = match w.sign { .None => false, .Output => true, .Beat => beat }
+    if counts { v = Vigil { heard: now, patience: ns_of(w.silence) } }
+}
+
+/// How long the silence has lasted, if that is too long.
+pub fn Vigil.broken(v: Vigil, w: Watch, now: u64) -> Option<std.time.Duration> {
+    let quiet = since(now, v.heard)
+    if w.sign == .None || quiet <= v.patience { .None } else { .Some(std.time.nanos(quiet)) }
+}
+
+/// Takes the beats out of what a son wrote, and says whether there were any.
+priv fn sift(raw: [u8]) -> (Vec<u8>, bool) {
+    let words: Vec<u8> = []
+    let beat = false
+    for b in raw { if b == BEAT { beat = true } else { words.push(b) } }
+    (words, beat)
+}

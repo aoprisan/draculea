@@ -1,0 +1,45 @@
+namespace draculea
+
+test "the wait doubles up to the cap" {
+    let p = Policy {}
+    let waits: Vec<i64> = []
+    for n in 0u64..8 { waits.push(p.delay(n).ns / 1000000) }
+    assert waits == [100, 200, 400, 800, 1600, 3200, 5000, 5000]
+}
+
+test "old deaths leave the window" {
+    let r = Restarts.new()
+    let p = Policy { max_restarts: 1, window: std.time.seconds(1) }
+    assert r.died(p, 0).is_some()
+    assert r.died(p, 999999999).is_none()
+    assert r.died(p, 1000000000).is_some()
+}
+
+test "never more lives in a window than allowed" {
+    verify.property(seed: 7, trials: 300) { mut t =>
+        let p = Policy { max_restarts: t.uint_span(0, 5), window: std.time.nanos(t.uint_span(1, 50)) }
+        let r = Restarts.new()
+        let granted: Vec<u64> = []
+        let now: u64 = 0
+        for _ in 0..40 {
+            now += t.uint_span(0, 20)
+            if r.died(p, now).is_some() { granted.push(now) }
+            let recent: u64 = 0
+            for g in granted { if since(now, g) < ns_of(p.window) { recent += 1 } }
+            if recent > p.max_restarts { return false }
+        }
+        true
+    }
+}
+
+test "only what counts as a sign breaks the silence" {
+    let w = Watch { boot: std.time.nanos(10), silence: std.time.nanos(5) }
+    let v = Vigil.new(w, 100)
+    v.hear(w, 105, false)
+    assert v.broken(w, 110) is .None
+    assert v.broken(w, 111) is .Some(_)
+    v.hear(w, 111, true)
+    assert v.broken(w, 116) is .None
+    assert v.broken(w, 117) is .Some(_)
+    assert v.broken(Watch { sign: .None }, 9999) is .None
+}

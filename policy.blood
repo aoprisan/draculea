@@ -1,0 +1,60 @@
+namespace draculea
+
+/// How many lives inside a sliding window, and how long to wait between them.
+///
+/// The wait doubles with every death in a row, from `backoff` up to `max_backoff`. Leave
+/// `max_backoff` at 0 for a constant wait. A death counts as "in a row" until a son has lived
+/// for a whole `window`. The fields mean the same as in leikari's `Policy`.
+@derive(Copy, Eq, Show)
+pub struct Policy {
+    /// Restarts allowed inside the window. The default gives three lives in all: Vlad III took
+    /// the throne of Wallachia three times.
+    pub max_restarts: u64 = 2,
+    pub window: std.time.Duration = std.time.seconds(60),
+    pub backoff: std.time.Duration = std.time.millis(100),
+    pub max_backoff: std.time.Duration = std.time.seconds(5),
+}
+
+/// Nanoseconds, with a negative length counted as none.
+priv fn ns_of(d: std.time.Duration) -> u64 { if d.ns < 0 { 0 } else { d.ns.to_u64() } }
+
+/// `a + b`, or the largest number if that does not fit.
+priv fn plus(a: u64, b: u64) -> u64 { if a > std.u64.MAX - b { std.u64.MAX } else { a + b } }
+
+/// How long ago `then` was. A clock that steps back counts as no time passing.
+priv fn since(now: u64, then: u64) -> u64 { if now <= then { 0 } else { now - then } }
+
+/// The wait before the restart that follows `streak` earlier deaths in a row.
+pub fn Policy.delay(p: Policy, streak: u64) -> std.time.Duration {
+    let wait = ns_of(p.backoff)
+    let cap = std.num.max(wait, ns_of(p.max_backoff))
+    for _ in 0..streak {
+        if wait == 0 || wait >= cap { break }
+        wait = if wait > cap / 2 { cap } else { wait * 2 }
+    }
+    std.time.nanos(wait)
+}
+
+/// The deaths the policy is judged on. Pure: it is told the time and never looks at a clock.
+@derive(Eq)
+pub struct Restarts {
+    priv deaths: Vec<u64>,
+    priv streak: u64,
+    /// When the last granted restart was due to be alive again.
+    priv crowned: u64,
+}
+
+pub fn Restarts.new() -> Restarts { Restarts { deaths: [], streak: 0, crowned: 0 } }
+
+/// Records a death at `now`. Gives the wait before the next life, or `.None` to give up.
+pub fn Restarts.died(mut r: Restarts, p: Policy, now: u64) -> Option<std.time.Duration> {
+    let window = ns_of(p.window)
+    r.deaths.retain { t => since(now, t) < window }
+    if r.deaths.len() >= p.max_restarts { return .None }
+    r.deaths.push(now)
+    if since(now, r.crowned) >= window { r.streak = 0 }
+    let wait = p.delay(r.streak)
+    r.streak += 1
+    r.crowned = plus(now, ns_of(wait))
+    .Some(wait)
+}

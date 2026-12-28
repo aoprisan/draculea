@@ -1,0 +1,5 @@
+Package {
+    name: "draculea_examples"
+    entry: "draculea_examples.throne.main"
+    deps: [Dep { name: "draculea", source: .Path { path: ".." }, caps: [.Clock, .Process, .Scheduler, .Stdio] }]
+}

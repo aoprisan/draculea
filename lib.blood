@@ -1,0 +1,195 @@
+/// A father process that keeps its son process alive.
+///
+/// [[reign]] starts a program, listens for signs of life, kills it when it hangs and starts it
+/// again when it dies. A son written in Blood calls [[beat]] while it works and runs inside
+/// [[heir]], so that it does not outlive its father.
+namespace draculea
+
+/// A beat on the wire: one zero byte on standard output. Text never contains one.
+const BEAT: u8 = 0
+
+/// How often the father looks up, so how late it can notice `stop` or a silence.
+const GLANCE_NS: u64 = 50000000
+
+const SIGTERM: i32 = 15
+
+/// How a life ended.
+@derive(Copy, Eq, Show)
+pub enum Death {
+    /// It left with this exit code. A trap in Blood gives 101, and so does a panic in Rust.
+    Code { code: u8 }
+    /// Someone else killed it, or it crashed in a way the system punishes.
+    Signal { number: u8 }
+    /// It gave no sign for this long, so the father killed it.
+    Silent { quiet: std.time.Duration }
+    /// It could not be started.
+    Unborn { why: std.sys.IoKind }
+    /// It is gone, and the system did not say how.
+    Unknown
+}
+
+/// How the reign ended. `lives` counts every start.
+@derive(Eq, Show)
+pub enum Fate {
+    /// The son left with exit code 0: the work is done.
+    Done { lives: u64 }
+    /// Too many deaths inside the window. This is for whoever stands above the father.
+    Exiled { lives: u64, last: Death }
+    /// `stop` said so, or the scope around the father was cancelled.
+    Deposed { lives: u64 }
+}
+
+/// What the father tells while it reigns.
+@derive(Eq, Show)
+pub enum News {
+    Crowned { life: u64, pid: u32 }
+    /// The son wrote this to its standard output. Beats have been taken out.
+    Said { life: u64, bytes: Vec<u8> }
+    Died { life: u64, death: Death, lived: std.time.Duration }
+    /// The next life starts after `wait`.
+    Waiting { life: u64, wait: std.time.Duration }
+}
+
+/// One running son.
+priv struct Life { child: std.sys.IoChild, vigil: Vigil }
+
+/// What one look at the son brought.
+priv enum Look { Quiet, Words { bytes: Vec<u8> }, Over { exit: std.sys.Exit }, Hung { quiet: std.time.Duration } }
+
+priv fn bear(cmd: std.sys.Command, w: Watch) -> Life needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let opts = std.sys.SpawnOptions {
+        stdin: .Pipe
+        stdout: .Capture
+        stderr: .Inherit
+        own_group: true
+        reset_sigpipe: true
+    }
+    let child = std.sys.spawn_io(cmd, opts)?
+    if w.sign == .Beat {
+        // Tells `heir` that a father holds the other end. A son that is already gone shows below.
+        let _ = try child.write_all([BEAT])
+    }
+    Life { child: move child, vigil: Vigil.new(w, std.sys.Clock.now()) }
+}
+
+/// Waits for at most `within_ns` for something to happen.
+priv fn Life.look(mut l: Life, w: Watch, within_ns: u64) -> Look needs { std.sys.Clock } fails { std.sys.IoError } {
+    let into = std.bytes.Bytes.new()
+    let got = l.child.read_stdout_within(mut into, within_ns) catch {
+        std.sys.IoError { kind: .TimedOut, .. } => {
+            // Nothing is waiting in the pipe, so the silence is real and not our own delay.
+            match l.child.try_wait()? {
+                .Some(exit) => return .Over(exit)
+                .None => {}
+            }
+            return match l.vigil.broken(w, std.sys.Clock.now()) { .Some(quiet) => .Hung(quiet), .None => .Quiet }
+        }
+        e => fail e
+    }
+    if got == 0 {
+        // It closed its output. Mostly that is its end, but a daemon may do so and go on.
+        return match l.child.wait_within(within_ns)? {
+            .Some(exit) => .Over(exit)
+            .None => match l.vigil.broken(w, std.sys.Clock.now()) { .Some(quiet) => .Hung(quiet), .None => .Quiet }
+        }
+    }
+    let (words, beat) = sift(std.bytes.Bytes.into_vec(move into))
+    l.vigil.hear(w, std.sys.Clock.now(), beat)
+    if words.is_empty() { .Quiet } else { .Words(move words) }
+}
+
+/// Kills the son with everything it started in its process group, and buries it.
+priv fn Life.stake(move l: Life) needs { std.sys.Process } {
+    let Life { child, .. } = move l
+    std.sys.IoChild.abort(move child)
+}
+
+/// Asks the son to leave, waits for `mercy`, and then kills what is left.
+priv fn Life.depose(move l: Life, w: Watch) needs { std.sys.Process, std.sys.Clock } {
+    l.child.close_stdin()
+    let pid = l.child.pid().to_u64()
+    if pid != 0 { let _ = try std.sys.Process.kill(pid, SIGTERM) }
+    let asked = std.sys.Clock.now()
+    let into = std.bytes.Bytes.new()
+    while since(std.sys.Clock.now(), asked) < ns_of(w.mercy) {
+        if (try l.child.try_wait()) is .Ok(.Some(_)) { break }
+        // Keep its output flowing, or it could block on a full pipe instead of leaving.
+        let _ = try l.child.read_stdout_within(mut into, 0)
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    l.stake()
+}
+
+priv fn death_of(exit: std.sys.Exit) -> Death {
+    match exit { .Code(code) => .Code(code), .Signal(number) => .Signal(number), .Unknown => .Unknown }
+}
+
+/// Waits for `ns`. Returns `false` as soon as the father should stop reigning.
+priv fn resting(ns: u64, stop: () -> bool) -> bool needs { std.sys.Clock } {
+    let from = std.sys.Clock.now()
+    loop {
+        if stop() || std.tasks.scope_cancelled() { break false }
+        let gone = since(std.sys.Clock.now(), from)
+        if gone >= ns { break true }
+        std.sys.Clock.sleep(std.time.nanos(std.num.min(ns - gone, GLANCE_NS)))
+    }
+}
+
+/// Keeps the son alive until its work is done, `policy` gives up, or `stop` says so.
+///
+/// `son` makes the command for each life. It gets the number of the life, starting at 1, so a
+/// son can be told that it has died before. `stop` is asked about every 50 ms. `tell` hears
+/// everything that happens; while it runs, nobody watches the son, so keep it short.
+///
+/// Fails only if the very first start fails, or if the system refuses to let the father watch.
+/// In the second case the son is killed first: no son is left without a father.
+pub fn reign(
+    policy: Policy,
+    watch: Watch,
+    son: u64 -> std.sys.Command,
+    stop: () -> bool,
+    tell: News -> (),
+) -> Fate needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    let restarts = Restarts.new()
+    let lives: u64 = 0
+    loop {
+        lives += 1
+        let born = std.sys.Clock.now()
+        let death: Option<Death> = .None
+        match move (try bear(son(lives), watch)) {
+            .Err(e) => {
+                if lives == 1 { fail e }
+                death = .Some(.Unborn(e.kind))
+            }
+            .Ok(life) => {
+                let l = move life
+                tell(.Crowned { life: lives, pid: l.child.pid() })
+                loop {
+                    if stop() || std.tasks.scope_cancelled() {
+                        l.depose(watch)
+                        return .Deposed(lives)
+                    }
+                    match (try l.look(watch, GLANCE_NS)) {
+                        .Ok(.Quiet) => {}
+                        .Ok(.Words(bytes)) => tell(.Said { life: lives, bytes: bytes.clone() })
+                        .Ok(.Over(exit)) => { death = .Some(death_of(exit)); break }
+                        .Ok(.Hung(quiet)) => { death = .Some(.Silent(quiet)); break }
+                        .Err(e) => { l.stake(); fail e }
+                    }
+                }
+                l.stake()
+            }
+        }
+        let last = death ?? .Unknown
+        if last == .Code(0) && !watch.forever { return .Done(lives) }
+        let now = std.sys.Clock.now()
+        tell(.Died { life: lives, death: last, lived: std.time.nanos(since(now, born)) })
+        match restarts.died(policy, now) {
+            .None => return .Exiled { lives, last }
+            .Some(wait) => {
+                tell(.Waiting { life: lives + 1, wait })
+                if !resting(ns_of(wait), stop) { return .Deposed(lives) }
+            }
+        }
+    }
+}

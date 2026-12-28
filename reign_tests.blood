@@ -1,0 +1,98 @@
+namespace draculea
+
+priv fn sh(script: str) -> std.sys.Command {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", script.clone()]
+    c
+}
+
+priv fn quick() -> Policy { Policy { backoff: std.time.millis(10), max_backoff: std.time.millis(40) } }
+
+/// Restarts that do not depend on a son's own beats.
+priv fn plain() -> Watch { Watch { sign: .None } }
+
+priv fn strict() -> Watch {
+    Watch { boot: std.time.millis(400), silence: std.time.millis(400), mercy: std.time.millis(400) }
+}
+
+test "exit code 0 means done" {
+    provide { std.sys.Host } {
+        assert reign(quick(), plain(), { _ => sh("exit 0") }, { => false }, { _ => () })? == .Done(1)
+    }
+}
+
+test "crashes twice, then succeeds" {
+    provide { std.sys.Host } {
+        let deaths: Vec<Death> = []
+        let fate = reign(quick(), plain(), { n => sh(if n < 3 { "exit 101" } else { "exit 0" }) }, { => false }, { news =>
+            if news is .Died { death, .. } { deaths.push(death) }
+        })?
+        assert fate == .Done(3)
+        assert deaths == [.Code(101), .Code(101)]
+    }
+}
+
+test "three reigns, then exile, and the signal is reported" {
+    provide { std.sys.Host } {
+        let fate = reign(quick(), plain(), { _ => sh("kill -SEGV $$$$") }, { => false }, { _ => () })?
+        assert fate == .Exiled { lives: 3, last: .Signal(11) }
+    }
+}
+
+test "a hung son is killed and replaced" {
+    provide { std.sys.Host } {
+        let silent: u64 = 0
+        let fate = reign(quick(), strict(), { n => sh(if n == 1 { "printf '\\0'; exec sleep 60" } else { "exit 0" }) }, { => false }, { news =>
+            if news is .Died { death: .Silent(_), .. } { silent += 1 }
+        })?
+        assert fate == .Done(2)
+        assert silent == 1
+    }
+}
+
+test "logging is not a beat" {
+    provide { std.sys.Host } {
+        let chatty = "i=0; while [ $$i -lt 100 ]; do echo busy; sleep 0.05; i=$$((i+1)); done"
+        let fate = reign(Policy { max_restarts: 0 }, strict(), { _ => sh(chatty) }, { => false }, { _ => () })?
+        assert fate is .Exiled { lives: 1, last: .Silent(_) }
+    }
+}
+
+test "beats keep a slow son alive and are taken out of its words" {
+    provide { std.sys.Host } {
+        let heard: Vec<u8> = []
+        let steady = "for i in 1 2 3 4 5 6 7 8; do printf '\\0'; sleep 0.1; done; echo finished"
+        let fate = reign(quick(), strict(), { _ => sh(steady) }, { => false }, { news =>
+            if news is .Said { bytes, .. } { for b in bytes { heard.push(b) } }
+        })?
+        assert fate == .Done(1)
+        assert heard == std.bytes.of_str("finished\n")
+    }
+}
+
+test "stop ends the son and does not restart it" {
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        let fate = reign(quick(), plain(), { _ => sh("exec sleep 60") }, { => std.sys.Clock.now() - from > 200000000 }, { _ => () })?
+        assert fate == .Deposed(1)
+        assert std.sys.Clock.now() - from < 2000000000
+    }
+}
+
+test "a son that ignores the request to leave is killed after mercy" {
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        let deaf = "trap '' TERM; while :; do sleep 0.05; done"
+        let w = Watch { sign: .None, mercy: std.time.millis(300) }
+        assert reign(quick(), w, { _ => sh(deaf) }, { => std.sys.Clock.now() - from > 200000000 }, { _ => () })? == .Deposed(1)
+        let took = std.sys.Clock.now() - from
+        assert took > 450000000 && took < 3000000000
+    }
+}
+
+test "a program that does not exist fails at once" {
+    provide { std.sys.Host } {
+        let r = try { reign(quick(), plain(), { _ => std.sys.command("/no/such/son") }, { => false }, { _ => () })?; true } catch { std.sys.IoError { .. } => false }
+        assert !r
+    }
+}

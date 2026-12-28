@@ -1,0 +1,38 @@
+namespace draculea
+
+/// The exit code of a son whose father is gone.
+pub const ORPHANED: u8 = 75
+
+/// Says "I am still working". Call it from the loop that does the work. A beat from a timer or
+/// a thread of its own would only prove that the timer works.
+pub fn beat() needs { std.sys.Stdio } {
+    // Nobody left to hear it is `heir`'s business.
+    let _ = try std.sys.Stdio.write_out_no_sigpipe([BEAT])
+}
+
+/// Blocks until the father is gone. Returns `false` if there never was one.
+priv fn mourn() -> bool needs { std.sys.Stdio } {
+    let into = std.bytes.Bytes.new()
+    let had_father = false
+    loop {
+        match (try std.sys.Stdio.read_in(mut into)) {
+            .Ok(n) => { if n == 0 { break had_father }; had_father = true }
+            .Err(_) => break had_father
+        }
+    }
+}
+
+/// Runs `work` and leaves the process with its exit code. If the father dies first, even by
+/// `kill -9`, the son leaves at once with [[ORPHANED]]. Otherwise a new father could start a
+/// second son beside the old one.
+///
+/// Takes over standard input, which is the line to the father.
+@inline
+pub fn heir(work: () -> u8) needs { std.sys.Stdio, std.sys.Process, std.tasks.Tasks } {
+    scope {
+        let watcher = fork { if mourn() { std.sys.Process.exit(ORPHANED) } }
+        // Not a return: the reader above cannot be woken.
+        std.sys.Process.exit(work())
+        std.tasks.Task.join_ok(move watcher)
+    }
+}
