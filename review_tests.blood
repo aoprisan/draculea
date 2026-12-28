@@ -1,0 +1,92 @@
+namespace draculea
+
+// Faults found while reading the first milestone again. Each test failed on the first version of `reign`,
+// except the one about long last words, which guards the repair.
+
+const DAY_NS: i64 = 86400000000000
+
+test "a hung son that floods its output is still found out" {
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        // Gives up by itself after a while, so that a broken father fails the test and does not hang it.
+        let flood = "yes & sleep 5; kill $$!"
+        let fate = reign(Policy { max_restarts: 0 }, strict(), { _ => sh(flood) }, { => false }, { _ => () })?
+        assert fate is .Exiled { lives: 1, last: .Silent(_) }
+        assert std.sys.Clock.now() - from < 4000000000
+    }
+}
+
+test "a son's death is noticed while its child goes on writing" {
+    provide { std.sys.Host } {
+        let from = std.sys.Clock.now()
+        let script = "(yes & sleep 5; kill $$!) & sleep 0.1; exit 3"
+        let fate = reign(Policy { max_restarts: 0 }, plain(), { _ => sh(script) }, { => false }, { _ => () })?
+        assert fate == .Exiled { lives: 1, last: .Code(3) }
+        assert std.sys.Clock.now() - from < 4000000000
+    }
+}
+
+test "a time limit on the command does not make the father deaf" {
+    provide { std.sys.Host } {
+        let steady = "for i in 1 2 3 4 5 6 7 8; do printf '\\0'; sleep 0.1; done"
+        let fate = reign(Policy { max_restarts: 0 }, strict(), { _ =>
+            let c = sh(steady)
+            c.timeout_ns = 100000000
+            c
+        }, { => false }, { _ => () })?
+        assert fate == .Done(1)
+    }
+}
+
+test "nothing of a long last word is lost" {
+    provide { std.sys.Host } {
+        let heard: u64 = 0
+        // More than one read brings, and the son is dead before the father looks for the first time.
+        let fate = reign(quick(), strict(), { _ => sh("head -c 40000 /dev/zero | tr '\\0' x") }, { => false }, { news =>
+            if news is .Crowned { .. } { std.sys.Clock.sleep(std.time.millis(300)) }
+            if news is .Said { bytes, .. } { heard += bytes.len() }
+        })?
+        assert fate == .Done(1)
+        assert heard == 40000
+    }
+}
+
+test "what a son says while it leaves is heard" {
+    provide { std.sys.Host } {
+        let heard: Vec<u8> = []
+        let from = std.sys.Clock.now()
+        let polite = "trap 'echo farewell; exit 0' TERM; while :; do sleep 0.02; done"
+        let fate = reign(quick(), plain(), { _ => sh(polite) }, { => std.sys.Clock.now() - from > 200000000 }, { news =>
+            if news is .Said { bytes, .. } { for b in bytes { heard.push(b) } }
+        })?
+        assert fate == .Deposed(1)
+        assert heard == std.bytes.of_str("farewell\n")
+    }
+}
+
+test "a cancelled scope deposes the son and is no error" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let deposed = std.sync.Atomic.new(false)
+        let _ = try {
+            with_timeout(std.time.millis(300)) {
+                let fate = try reign(quick(), plain(), { _ => sh("exec sleep 60") }, { => false }, { _ => () })
+                deposed.store(fate is .Ok(.Deposed { lives: 1 }), .SeqCst)
+            }
+        }
+        assert deposed.load(.SeqCst)
+    }
+}
+
+test "time in which the father did not look is not the son's silence" {
+    let w = Watch { boot: std.time.seconds(1), silence: std.time.seconds(1) }
+    let v = Vigil.new(w, 0)
+    v.hear(w, 1000, true)
+    // The father was stopped for a day. Then it looks up, and the son needs a moment.
+    v.look_up(DAY_NS.to_u64())
+    assert v.broken(w, DAY_NS.to_u64()) is .None
+    let now = DAY_NS.to_u64()
+    for _ in 0..17 { now += GLANCE_NS; v.look_up(now) }
+    assert v.broken(w, now) is .None
+    for _ in 0..3 { now += GLANCE_NS; v.look_up(now) }
+    assert v.broken(w, now) is .Some(_)
+}

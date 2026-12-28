@@ -50,11 +50,16 @@ pub enum News {
     Waiting { life: u64, wait: std.time.Duration }
 }
 
+/// More than a pipe holds: 64 KiB as a rule, and at most 1 MiB if a son enlarges it. Whoever has read
+/// this much has read everything that was in the pipe when they began.
+const PIPEFUL: u64 = 1048576
+
 /// One running son.
 priv struct Life { child: std.sys.IoChild, vigil: Vigil }
 
 /// What one look at the son brought.
-priv enum Look { Quiet, Words { bytes: Vec<u8> }, Over { exit: std.sys.Exit }, Hung { quiet: std.time.Duration } }
+@derive(Copy)
+priv enum Look { Quiet, Over { exit: std.sys.Exit }, Hung { quiet: std.time.Duration } }
 
 priv fn bear(cmd: std.sys.Command, w: Watch) -> Life needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
     let opts = std.sys.SpawnOptions {
@@ -64,7 +69,10 @@ priv fn bear(cmd: std.sys.Command, w: Watch) -> Life needs { std.sys.Process, st
         own_group: true
         reset_sigpipe: true
     }
-    let child = std.sys.spawn_io(cmd, opts)?
+    // Past a limit of its own the child could no longer be read, so a healthy son would seem silent.
+    let timeless = cmd.clone()
+    timeless.timeout_ns = 0
+    let child = std.sys.spawn_io(timeless, opts)?
     if w.sign == .Beat {
         // Tells `heir` that a father holds the other end. A son that is already gone shows below.
         let _ = try child.write_all([BEAT])
@@ -72,30 +80,39 @@ priv fn bear(cmd: std.sys.Command, w: Watch) -> Life needs { std.sys.Process, st
     Life { child: move child, vigil: Vigil.new(w, std.sys.Clock.now()) }
 }
 
-/// Waits for at most `within_ns` for something to happen.
-priv fn Life.look(mut l: Life, w: Watch, within_ns: u64) -> Look needs { std.sys.Clock } fails { std.sys.IoError } {
-    let into = std.bytes.Bytes.new()
-    let got = l.child.read_stdout_within(mut into, within_ns) catch {
-        std.sys.IoError { kind: .TimedOut, .. } => {
-            // Nothing is waiting in the pipe, so the silence is real and not our own delay.
-            match l.child.try_wait()? {
-                .Some(exit) => return .Over(exit)
-                .None => {}
-            }
-            return match l.vigil.broken(w, std.sys.Clock.now()) { .Some(quiet) => .Hung(quiet), .None => .Quiet }
+/// Reads until nothing is left, but no more than a [[PIPEFUL]]: a son can write faster than we read.
+priv fn Life.drain(mut l: Life, mut into: std.bytes.Bytes) fails { std.sys.IoError } {
+    let from = into.len()
+    while into.len() - from < PIPEFUL {
+        let got = l.child.read_stdout_within(mut into, 0) catch {
+            std.sys.IoError { kind: .TimedOut, .. } => 0
+            e => fail e
         }
+        if got == 0 { break }
+    }
+}
+
+/// Waits for at most `within_ns` for something to happen. Puts what the son said into `words`.
+priv fn Life.look(mut l: Life, w: Watch, within_ns: u64, mut words: Vec<u8>) -> Look needs { std.sys.Clock } fails { std.sys.IoError } {
+    let into = std.bytes.Bytes.new()
+    let closed = false
+    let got = l.child.read_stdout_within(mut into, within_ns) catch {
+        std.sys.IoError { kind: .TimedOut, .. } => 1
         e => fail e
     }
-    if got == 0 {
-        // It closed its output. Mostly that is its end, but a daemon may do so and go on.
-        return match l.child.wait_within(within_ns)? {
-            .Some(exit) => .Over(exit)
-            .None => match l.vigil.broken(w, std.sys.Clock.now()) { .Some(quiet) => .Hung(quiet), .None => .Quiet }
-        }
-    }
-    let (words, beat) = sift(std.bytes.Bytes.into_vec(move into))
-    l.vigil.hear(w, std.sys.Clock.now(), beat)
-    if words.is_empty() { .Quiet } else { .Words(move words) }
+    // It closed its output. Mostly that is its end, but a daemon may do so and go on.
+    if got == 0 { closed = true }
+    let exit = if closed { l.child.wait_within(within_ns)? } else { l.child.try_wait()? }
+    // After the question whether it is dead, or its last words could be lost. And before judging its
+    // silence, which is real only if no sign is waiting in the pipe.
+    l.drain(mut into)?
+    let (said, beat) = sift(into.view_of())
+    words = move said
+    if exit is .Some(e) { return .Over(e) }
+    let now = std.sys.Clock.now()
+    l.vigil.look_up(now)
+    if !into.is_empty() { l.vigil.hear(w, now, beat) }
+    match l.vigil.broken(w, now) { .Some(quiet) => .Hung(quiet), .None => .Quiet }
 }
 
 /// Kills the son with everything it started in its process group, and buries it.
@@ -104,17 +121,24 @@ priv fn Life.stake(move l: Life) needs { std.sys.Process } {
     std.sys.IoChild.abort(move child)
 }
 
-/// Asks the son to leave, waits for `mercy`, and then kills what is left.
-priv fn Life.depose(move l: Life, w: Watch) needs { std.sys.Process, std.sys.Clock } {
+/// Passes on what the son said, if anything.
+priv fn pass_on(life: u64, bytes: Vec<u8>, tell: News -> ()) { if !bytes.is_empty() { tell(.Said { life, bytes: bytes.clone() }) } }
+
+/// Asks the son to leave, waits for `mercy`, and then kills what is left. What it says meanwhile is
+/// passed on, except in a cancelled scope, where nothing can be read any more.
+priv fn Life.depose(move l: Life, w: Watch, life: u64, tell: News -> ()) needs { std.sys.Process, std.sys.Clock } {
     l.child.close_stdin()
     let pid = l.child.pid().to_u64()
     if pid != 0 { let _ = try std.sys.Process.kill(pid, SIGTERM) }
     let asked = std.sys.Clock.now()
-    let into = std.bytes.Bytes.new()
-    while since(std.sys.Clock.now(), asked) < ns_of(w.mercy) {
-        if (try l.child.try_wait()) is .Ok(.Some(_)) { break }
+    loop {
+        let gone = (try l.child.try_wait()) is .Ok(.Some(_))
         // Keep its output flowing, or it could block on a full pipe instead of leaving.
-        let _ = try l.child.read_stdout_within(mut into, 0)
+        let into = std.bytes.Bytes.new()
+        let _ = try l.drain(mut into)
+        let (words, _) = sift(into.view_of())
+        pass_on(life, words, tell)
+        if gone || since(std.sys.Clock.now(), asked) >= ns_of(w.mercy) { break }
         std.sys.Clock.sleep(std.time.millis(5))
     }
     l.stake()
@@ -139,7 +163,8 @@ priv fn resting(ns: u64, stop: () -> bool) -> bool needs { std.sys.Clock } {
 ///
 /// `son` makes the command for each life. It gets the number of the life, starting at 1, so a
 /// son can be told that it has died before. `stop` is asked about every 50 ms. `tell` hears
-/// everything that happens; while it runs, nobody watches the son, so keep it short.
+/// everything that happens; while it runs, nobody watches the son, so keep it short. The program,
+/// arguments, folder and environment of the command count; its streams and its time limit do not.
 ///
 /// Fails only if the very first start fails, or if the system refuses to let the father watch.
 /// In the second case the son is killed first: no son is left without a father.
@@ -166,15 +191,22 @@ pub fn reign(
                 tell(.Crowned { life: lives, pid: l.child.pid() })
                 loop {
                     if stop() || std.tasks.scope_cancelled() {
-                        l.depose(watch)
+                        l.depose(watch, lives, tell)
                         return .Deposed(lives)
                     }
-                    match (try l.look(watch, GLANCE_NS)) {
+                    let words: Vec<u8> = []
+                    let seen = try l.look(watch, GLANCE_NS, mut words)
+                    pass_on(lives, words, tell)
+                    match seen {
                         .Ok(.Quiet) => {}
-                        .Ok(.Words(bytes)) => tell(.Said { life: lives, bytes: bytes.clone() })
                         .Ok(.Over(exit)) => { death = .Some(death_of(exit)); break }
                         .Ok(.Hung(quiet)) => { death = .Some(.Silent(quiet)); break }
-                        .Err(e) => { l.stake(); fail e }
+                        .Err(e) => {
+                            // A cancelled scope makes every read fail. That is no error: see above.
+                            if std.tasks.scope_cancelled() { continue }
+                            l.stake()
+                            fail std.sys.IoError { kind: e.kind, path: e.path.clone() }
+                        }
                     }
                 }
                 l.stake()

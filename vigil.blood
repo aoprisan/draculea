@@ -25,16 +25,30 @@ pub struct Watch {
     pub forever: bool = false,
 }
 
+/// The most that counts as silence between two looks. A father who was away for longer, because the
+/// system stopped him, or `tell` took its time, has no idea what the son did meanwhile.
+const LAPSE_NS: u64 = 2 * GLANCE_NS
+
 /// When a son was last heard and how long it may stay silent. Pure, like [[Restarts]].
 @derive(Copy, Eq, Show)
-pub struct Vigil { priv heard: u64, priv patience: u64 }
+pub struct Vigil { priv heard: u64, priv patience: u64, priv looked: u64 }
 
-pub fn Vigil.new(w: Watch, born: u64) -> Vigil { Vigil { heard: born, patience: ns_of(w.boot) } }
+pub fn Vigil.new(w: Watch, born: u64) -> Vigil { Vigil { heard: born, patience: ns_of(w.boot), looked: born } }
+
+/// The father looks up at `now`. Time in which he was away is not the son's silence.
+pub fn Vigil.look_up(mut v: Vigil, now: u64) {
+    let away = since(now, v.looked)
+    if away > LAPSE_NS { v.heard = plus(v.heard, away - LAPSE_NS) }
+    v.looked = now
+}
 
 /// Something arrived at `now`: `beat` says whether a beat was among it.
 pub fn Vigil.hear(mut v: Vigil, w: Watch, now: u64, beat: bool) {
     let counts = match w.sign { .None => false, .Output => true, .Beat => beat }
-    if counts { v = Vigil { heard: now, patience: ns_of(w.silence) } }
+    if counts {
+        v.heard = now
+        v.patience = ns_of(w.silence)
+    }
 }
 
 /// How long the silence has lasted, if that is too long.

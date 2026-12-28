@@ -22,15 +22,28 @@ priv fn mourn() -> bool needs { std.sys.Stdio } {
     }
 }
 
+/// Ends this process and everything it started that stayed in its group. A son of [[reign]] leads a
+/// group of its own, so nobody else is hit. If it does not lead one, it goes alone.
+priv fn perish() needs { std.sys.Process } {
+    let c = std.sys.command("/bin/kill")
+    c.args = ["-KILL", "--", "-${std.sys.Process.pid()}"]
+    // Does not come back if it works.
+    let _ = try std.sys.Process.run_status(c)
+    std.sys.Process.exit(ORPHANED)
+}
+
 /// Runs `work` and leaves the process with its exit code. If the father dies first, even by
-/// `kill -9`, the son leaves at once with [[ORPHANED]]. Otherwise a new father could start a
-/// second son beside the old one.
+/// `kill -9`, the son is killed at once with everything it started in its process group, or leaves
+/// with [[ORPHANED]] if that cannot be done. Otherwise a new father could start a second son beside
+/// the old one.
 ///
-/// Takes over standard input, which is the line to the father.
+/// Takes over standard input, which is the line to the father. Needs a father who watches for
+/// `Sign.Beat`: with another sign he sends nothing there, as a program that knows nothing of
+/// draculea might read it, and the son cannot tell a dead father from none.
 @inline
 pub fn heir(work: () -> u8) needs { std.sys.Stdio, std.sys.Process, std.tasks.Tasks } {
     scope {
-        let watcher = fork { if mourn() { std.sys.Process.exit(ORPHANED) } }
+        let watcher = fork { if mourn() { perish() } }
         // Not a return: the reader above cannot be woken.
         std.sys.Process.exit(work())
         std.tasks.Task.join_ok(move watcher)
