@@ -1,6 +1,23 @@
 Lock {
   deps: [
     LockedDep {
+      name: "leikari"
+      url: "https://github.com/aoprisan/leikari.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.1.0"
+      commit: "fad82c5a6ab5513b4097524fb531c439645c237a"
+      hash: "blake3:63060eaa528912c76fd276a502bd83876b7eeb4bcddf15e41f11f22172905e0a"
+      deps: ["sponn"]
+      caps: [.Clock, .Random, .Scheduler]
+    }
+    LockedDep {
+      name: "sponn"
+      url: "https://github.com/aoprisan/sponn.git"
+      version: "0.1.1"
+      commit: "5f376137f050b277d994ab75f8b8cde57bcb06c0"
+      hash: "blake3:33dff4c45d7e4e488184fb68b6766acbd7de58bc73e1307c7c5b0e8038931215"
+    }
+    LockedDep {
       name: "verify"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

@@ -1,0 +1,168 @@
+/// Several sons under one roof: a leikari `Group` whose children each call `draculea.reign`.
+///
+/// leikari decides who starts over, how often, and in which order all leave. draculea does it to the
+/// processes. All that is missing between them is in [[House]]: a `reign` that is running must hear
+/// that its son has to go, because a brother died or because the house closes.
+namespace draculea_examples.house
+
+@derive(Copy)
+enum Duty { Reign }
+
+/// What a running `reign` has to know.
+struct Orders {
+    /// When a brother's death last concerned this son.
+    called: Vec<u64>,
+    left: Vec<bool>,
+    closing: bool,
+}
+
+pub struct House { strategy: leikari.Strategy, group: leikari.Group, orders: std.sync.Mutex<Orders> }
+
+pub fn House.new(strategy: leikari.Strategy, policy: leikari.Policy, sons: u64) -> House {
+    let orders = Orders { called: Vec.filled(sons, 0u64), left: Vec.filled(sons, false), closing: false }
+    House { strategy, group: leikari.Group.new(strategy, policy, sons), orders: std.sync.Mutex.new(move orders) }
+}
+
+/// Call it once all sons have left.
+pub fn House.release(move h: House) {
+    let House { group, orders, .. } = move h
+    leikari.Group.release(move group)
+    let _ = std.sync.Mutex.into_inner(move orders)
+}
+
+/// Asks all sons to leave, the last one first.
+pub fn House.close(h: House) {
+    // In this order: a son that has left must find its group stopping, or it would be born again.
+    h.group.shutdown()
+    h.orders.with { mut o => o.closing = true }
+}
+
+/// Whether son `seat`, whose reign began at `began`, has to go now.
+priv fn House.calls(h: House, seat: u64, began: u64) -> bool {
+    h.orders.with { mut o =>
+        if o.called[seat] > began { return true }
+        if !o.closing { return false }
+        for later in seat + 1..o.left.len() { if !o.left[later] { return false } }
+        true
+    }
+}
+
+/// Keeps son number `seat`. Run each in a `fork` of its own. Every death counts for the whole house,
+/// so the policy is the group's and not `reign`'s.
+pub fn House.keep(
+    h: House,
+    seat: u64,
+    watch: draculea.Watch,
+    son: u64 -> std.sys.Command,
+    tell: draculea.News -> (),
+) -> leikari.Exit needs { std.sys.Process, std.sys.Clock } {
+    // Room for one: however often the son is called, it is born once.
+    let desk = std.sync.Channel.new<Duty>(1)
+    let lives: u64 = 0
+    let exit = h.group.run(seat, desk, { => { let _ = desk.try_send(.Reign) } }, { (mut _s: (), move _d: Duty) -> leikari.Step =>
+        let began = std.sys.Clock.now()
+        let fate = draculea.reign(draculea.Policy { max_restarts: 0 }, watch, { _ => lives += 1; son(lives) },
+            { => h.calls(seat, began) }, tell) catch {
+            std.sys.IoError { kind, .. } => return leikari.Step.Crash { reason: kind.message() }
+        }
+        match fate {
+            .Done(_) => leikari.Step.Stop
+            .Exiled { last, .. } => leikari.Step.Crash { reason: "$last" }
+            .Deposed(_) => {
+                // leikari knows why, and looks before it hands this out: start over, or leave.
+                let _ = desk.try_send(.Reign)
+                leikari.Step.Continue
+            }
+        }
+    })
+    std.sync.Channel.release(move desk)
+    h.orders.with { mut o => o.left[seat] = true }
+    exit
+}
+
+/// Tells the running sons what leikari decided after a death. Run it in a `fork` beside them. Ends
+/// when all sons have left.
+pub fn House.herald(h: House) needs { std.sys.Clock } {
+    loop {
+        let empty = h.orders.with { mut o =>
+            for l in o.left { if !l { return false } }
+            true
+        }
+        if empty { break }
+        while h.group.next_crash() is .Some(crash) {
+            let dead = crash.path[0]
+            h.orders.with { mut o =>
+                match crash.verdict {
+                    .Restarted { .. } => for seat in 0..o.called.len() {
+                        if seat != dead && h.concerns(dead, seat) { o.called[seat] = crash.at_ns }
+                    }
+                    .GaveUp => o.closing = true
+                    .Ended => {}
+                }
+            }
+        }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+priv fn House.concerns(h: House, dead: u64, other: u64) -> bool {
+    match h.strategy { .OneForOne => false, .OneForAll => true, .RestForOne => other > dead }
+}
+
+// ---- the program ----
+
+const NAMES: [str; 3] = ["db", "api", "web"]
+
+/// `api` crashes once. The others work until they are told to leave.
+priv fn work(name: str, life: str) -> u8 needs { std.sys.Clock, std.sys.Stdio } {
+    for i in 0u64..600 {
+        draculea.beat()
+        if name == "api" && life == "1" && i == 5 { return 3 }
+        std.sys.Clock.sleep(std.time.millis(100))
+    }
+    0
+}
+
+priv fn reside(h: House, seat: u64, me: str) needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+    let name = NAMES[seat]
+    let exit = h.keep(seat, draculea.Watch { silence: std.time.seconds(1) }, { life =>
+        let c = std.sys.command(me)
+        c.args = ["son", name.clone(), "$life"]
+        c
+    }, { news =>
+        match news {
+            .Crowned { pid, .. } => std.sys.Stdio.eprintln("$name: born, pid $pid")
+            .Died { death, .. } => std.sys.Stdio.eprintln("$name: $death")
+            _ => {}
+        }
+    })
+    std.sys.Stdio.eprintln("$name: left, $exit")
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "son" {
+            let (name, life) = (args[1].clone(), args[2].clone())
+            draculea.heir { => work(name, life) }
+        }
+        let me = std.sys.Process.self_path() catch { std.sys.IoError { .. } => return 1 }
+        // `api` depends on `db`, and `web` on `api`. So when `api` dies, `web` starts over and `db` stays.
+        let h = House.new(.RestForOne, .{ backoff: std.time.millis(100) }, 3)
+        scope {
+            let herald = fork { h.herald() }
+            let db = fork { reside(h, 0, me) }
+            let api = fork { reside(h, 1, me) }
+            let web = fork { reside(h, 2, me) }
+            std.sys.Clock.sleep(std.time.seconds(2))
+            std.sys.Stdio.eprintln("the house closes")
+            h.close()
+            std.tasks.Task.join_ok(move web)
+            std.tasks.Task.join_ok(move api)
+            std.tasks.Task.join_ok(move db)
+            std.tasks.Task.join_ok(move herald)
+        }
+        House.release(move h)
+        0
+    }
+}

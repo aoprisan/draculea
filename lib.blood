@@ -175,6 +175,8 @@ pub fn reign(
     stop: () -> bool,
     tell: News -> (),
 ) -> Fate needs { std.sys.Process, std.sys.Clock } fails { std.sys.IoError } {
+    // Nobody is born just to be deposed.
+    if stop() || std.tasks.scope_cancelled() { return .Deposed(0) }
     let restarts = Restarts.new()
     let lives: u64 = 0
     loop {

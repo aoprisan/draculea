@@ -1,0 +1,76 @@
+namespace draculea_examples.house
+
+priv fn sh(script: str) -> std.sys.Command {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", script.clone()]
+    c
+}
+
+const PATIENT: str = "exec sleep 60"
+const MORTAL: str = "sleep 0.3; exit 3"
+
+/// What happened in a house of three: how often each son was born, and in which order they left.
+struct Story { births: Vec<u64>, left: Vec<u64>, exits: Vec<leikari.Exit> }
+
+/// Son 1 dies of its own accord in its first `deaths` lives. The house closes after a second.
+priv fn live(strategy: leikari.Strategy, policy: leikari.Policy, deaths: u64) -> Story needs { std.sys.Process, std.sys.Clock, std.tasks.Tasks } {
+    let h = House.new(strategy, policy, 3)
+    let births = std.sync.Mutex.new(Vec.filled(3, 0u64))
+    let left = std.sync.Channel.new<u64>(3)
+    let exits = scope {
+        let herald = fork { h.herald() }
+        let a = fork { dwell(h, 0, 0, births, left) }
+        let b = fork { dwell(h, 1, deaths, births, left) }
+        let c = fork { dwell(h, 2, 0, births, left) }
+        std.sys.Clock.sleep(std.time.seconds(1))
+        h.close()
+        let all = [std.tasks.Task.join_ok(move a), std.tasks.Task.join_ok(move b), std.tasks.Task.join_ok(move c)]
+        std.tasks.Task.join_ok(move herald)
+        all.to_vec()
+    }
+    House.release(move h)
+    Story { births: std.sync.Mutex.into_inner(move births), left: std.sync.Channel.into_vec(move left), exits }
+}
+
+priv fn dwell(h: House, seat: u64, deaths: u64, births: std.sync.Mutex<Vec<u64>>, left: std.sync.Channel<u64>) -> leikari.Exit needs { std.sys.Process, std.sys.Clock } {
+    let exit = h.keep(seat, draculea.Watch { sign: .None }, { life => sh(if life <= deaths { MORTAL } else { PATIENT }) }, { news =>
+        if news is .Crowned { .. } { births.with { mut b => b[seat] += 1 } }
+    })
+    let _ = left.send(seat)
+    exit
+}
+
+test "one for one: only the dead son is replaced, and all leave in reverse order" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let s = live(.OneForOne, .{}, 1)
+        assert s.births == [1, 2, 1]
+        assert s.left == [2, 1, 0]
+        assert s.exits[0] is .Shutdown { .. }
+    }
+}
+
+test "one for all: every son starts over" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let s = live(.OneForAll, .{}, 1)
+        assert s.births == [2, 2, 2]
+        assert s.left == [2, 1, 0]
+    }
+}
+
+test "rest for one: the later son starts over, the earlier one stays" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let s = live(.RestForOne, .{}, 1)
+        assert s.births == [1, 2, 2]
+        assert s.left == [2, 1, 0]
+    }
+}
+
+test "one death too many closes the house, last son first" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let s = live(.OneForOne, .{ max_restarts: 1 }, 9)
+        assert s.births == [1, 2, 1]
+        assert s.exits[1] is .GaveUp { .. }
+        // Son 1 is dead already. Of the others, the last one leaves first.
+        assert s.left == [1, 2, 0]
+    }
+}

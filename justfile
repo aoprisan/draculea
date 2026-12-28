@@ -23,6 +23,10 @@ lint:
 demo:
     blood run draculea_examples.throne.main
 
+# Three sons that depend on each other, with leikari
+house:
+    blood run draculea_examples.house.main
+
 # kill -9 the father: the son must not outlive it
 orphan:
     tools/orphan.sh

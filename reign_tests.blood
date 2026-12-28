@@ -96,3 +96,9 @@ test "a program that does not exist fails at once" {
         assert !r
     }
 }
+
+test "no son is born if the father should stop at once" {
+    provide { std.sys.Host } {
+        assert reign(quick(), plain(), { _ => sh("exit 0") }, { => true }, { _ => () })? == .Deposed(0)
+    }
+}

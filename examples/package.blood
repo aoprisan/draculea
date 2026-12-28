@@ -1,5 +1,9 @@
 Package {
     name: "draculea_examples"
     entry: "draculea_examples.throne.main"
-    deps: [Dep { name: "draculea", source: .Path { path: ".." }, caps: [.Clock, .Process, .Scheduler, .Stdio] }]
+    deps: [
+        Dep { name: "draculea", source: .Path { path: ".." }, caps: [.Clock, .Process, .Scheduler, .Stdio] }
+        // For house.blood.
+        Dep { name: "leikari", source: .Git { url: "https://github.com/aoprisan/leikari.git", tag: "v0.1.0" }, caps: [.Clock, .Random, .Scheduler] }
+    ]
 }
