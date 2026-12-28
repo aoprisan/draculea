@@ -27,6 +27,10 @@ demo:
 house:
     blood run draculea_examples.house.main
 
+# A son that goes on where it was cut off, with strigoi
+journal:
+    blood run draculea_examples.journal.main
+
 # kill -9 the father: the son must not outlive it
 orphan:
     tools/orphan.sh
@@ -40,4 +44,4 @@ install:
     mkdir -p ~/.local/bin
     blood build dracul.main --release -o ~/.local/bin/dracul
 
-ci: fetch check test orphan signals
+ci: fetch check test orphan signals house journal

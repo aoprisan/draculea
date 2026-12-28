@@ -1,0 +1,113 @@
+/// A son that goes on where it was cut off: draculea restarts it, strigoi remembers its steps.
+///
+/// The job is one parcel in four steps. Life 1 dies while it packs. Packing may be repeated, so life
+/// 2 skips the weighing and packs again. Then it hangs right after it has called the carrier, and is
+/// killed. Life 3 cannot know whether that call went out. It does not guess: the step is in doubt.
+/// More lives would not help, so the father stops, and somebody looks into the carrier's book.
+namespace draculea_examples.journal
+
+/// The exit code of a son that needs a person, not another life.
+const IN_DOUBT: u8 = 3
+
+priv fn say(line: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln(line) }
+
+/// Stands in for the world outside, which does not forget when a process dies.
+priv fn book(dir: str) -> str needs { std.sys.Fs } {
+    std.sys.Fs.read_text(std.path.join(dir, "book")) catch { std.sys.IoError { .. } | std.Malformed { .. } => "" }
+}
+
+/// Does something that cannot be taken back.
+priv fn enter(dir: str, what: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.write_text(std.path.join(dir, "book"), "${book(dir)}$what\n")?
+}
+
+priv fn job(dir: str, life: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } fails { strigoi.Halt, std.sys.IoError } {
+    let l = strigoi.rise(std.path.join(dir, "steps"), "parcel-1")?
+    defer strigoi.Life.rest(move l)?
+    let grams = strigoi.step(mut l, "weigh", .Retry) { => say("  son $life: weigh"); enter(dir, "weighed")?; 1200u64 }?
+    draculea.beat()
+    let _ = strigoi.step(mut l, "pack", .Retry) { =>
+        say("  son $life: pack $grams g")
+        if life == "1" { std.sys.Process.exit(1) }
+        enter(dir, "packed")?
+        true
+    }?
+    draculea.beat()
+    let _ = strigoi.step(mut l, "call the carrier", .Once) { =>
+        say("  son $life: call the carrier")
+        enter(dir, "carrier called")?
+        if life == "2" { std.sys.Clock.sleep(std.time.seconds(3600)) }
+        true
+    }?
+    draculea.beat()
+    let _ = strigoi.step(mut l, "write the bill", .Retry) { => say("  son $life: write the bill"); enter(dir, "billed")?; true }?
+}
+
+priv fn son(dir: str, life: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio, std.sys.Process } {
+    draculea.beat()
+    try { job(dir, life)?; 0 } catch {
+        strigoi.Halt.InDoubt(step) => { say("  son $life: did I '$step' or not?"); IN_DOUBT }
+        std.sys.IoError { kind, path } => { say("  son $life: $path: ${kind.message()}"); 1 }
+        halt => { say("  son $life: halted: $halt"); 1 }
+    }
+}
+
+/// Lives are counted on from `lived`, so that only the first two ever misbehave.
+priv fn father(dir: str, lived: u64) -> draculea.Fate needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    // Atomic only because both closures below need it.
+    let doubt = std.sync.Atomic.new(false)
+    draculea.reign(draculea.Policy { max_restarts: 5 }, draculea.Watch { silence: std.time.seconds(1) }, { life =>
+        let c = std.sys.command(me)
+        c.args = ["son", dir.clone(), "${lived + life}"]
+        c
+    }, { => doubt.load(.SeqCst) }, { news =>
+        if news is .Died { life, death, .. } {
+            say("father: life ${lived + life} is over: $death")
+            if death == .Code(IN_DOUBT) { doubt.store(true, .SeqCst) }
+        }
+    })?
+}
+
+/// The person who sorts it out: looks at the world, then tells the journal.
+priv fn settle(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { strigoi.Halt } {
+    let l = strigoi.rise(std.path.join(dir, "steps"), "parcel-1")?
+    defer strigoi.Life.rest(move l)?
+    if book(dir).contains("carrier called") {
+        say("person: the carrier has it in the book, so it was done")
+        l.settle("call the carrier", true)?
+    } else {
+        say("person: the carrier knows nothing, so do it again")
+        l.clear("call the carrier")?
+    }
+}
+
+priv fn story(dir: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { strigoi.Halt, std.sys.IoError } {
+    let first = father(dir, 0)?
+    say("father: $first")
+    if first != .Deposed(3) { return 1 }
+    settle(dir)?
+    let second = father(dir, 3)?
+    say("father: $second")
+    // Weighed, packed and called once each, over four lives.
+    if second == .Done(1) && book(dir) == "weighed\npacked\ncarrier called\nbilled\n" { say("ok: every step was done once"); 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "son" {
+            let (dir, life) = (args[1].clone(), args[2].clone())
+            draculea.heir { => son(dir, life) }
+        }
+        try {
+            let dir = std.r#test.TempDir.with_prefix("draculea-journal")?
+            let code = story(dir.path()) catch {
+                std.sys.IoError { kind, path } => { say("$path: ${kind.message()}"); 1 }
+                halt => { say("halted: $halt"); 1 }
+            }
+            std.r#test.TempDir.close(move dir)?
+            code
+        } catch { std.sys.IoError { kind, path } => { say("$path: ${kind.message()}"); 1 } }
+    }
+}

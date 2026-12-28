@@ -5,5 +5,9 @@ Package {
         Dep { name: "draculea", source: .Path { path: ".." }, caps: [.Clock, .Process, .Scheduler, .Stdio] }
         // For house.blood.
         Dep { name: "leikari", source: .Git { url: "https://github.com/aoprisan/leikari.git", tag: "v0.1.0" }, caps: [.Clock, .Random, .Scheduler] }
+        // For journal.blood. A commit, because strigoi has no tag yet. It needs kv,
+        // and a grant for that would have to pass draculea's own caps, which leave out .Fs on purpose.
+        Dep { name: "kv", source: .Blood, caps: [.Fs] }
+        Dep { name: "strigoi", source: .Git { url: "https://github.com/aoprisan/strigoi.git", rev: "855c2c675699a5646850b79bc0833813bbbd6733", path: "lib" }, caps: [.Clock, .Fs] }
     ]
 }

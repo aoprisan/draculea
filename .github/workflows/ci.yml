@@ -21,5 +21,7 @@ jobs:
       - run: blood check
       - run: blood test --slowest 5
       - run: blood run draculea_examples.throne.main
+      - run: blood run draculea_examples.house.main
+      - run: blood run draculea_examples.journal.main
       - run: bash tools/orphan.sh
       - run: bash tools/dracul.sh
