@@ -64,6 +64,8 @@ draculea.heir { =>
 
 Any other program works too, with `Watch { sign: .Output }` or `.None`.
 
+[The library guide](docs/library.md) explains every setting, with a complete program and recipes.
+
 ## Examples
 
 - `just demo`: a son dies of a trap, then hangs, then does its work.
@@ -84,6 +86,7 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - **A step that was cut off has an unknown outcome.** The father cannot know whether a command went out before the crash.
 - **A beat proves only that the loop turns**, not that its results are right.
 - **Only a son that runs inside `heir` leaves when its father is killed with `kill -9`,** and only if the father watches for `.Beat`. Another program lives on, and a new father would start a second one beside it.
+- **An `heir` gets no `mercy`.** When it is asked to leave it is killed at once, so it cannot tidy up.
 - **A process that leaves the son's process group escapes**, for example with `setsid`. Daemons do that.
 - **The son's standard input and output belong to the father.** Beats are zero bytes on standard output, so a son must not write binary data there.
 - **`tell` runs in the father's loop.** While it blocks, nobody watches the son. With `dracul` that happens when the reader of its output is slow, and then a signal waits as well.

@@ -4,6 +4,8 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor ve
 
 ## Unreleased
 
+- [A guide to the library](docs/library.md).
+- Known limit, in 0.1.0 as well: an `heir` that is asked to leave is killed at once, without `mercy`.
 - A soak test, `just soak`. No change to the library or to `dracul`.
 
 ## 0.1.0 (2026-12-28)
