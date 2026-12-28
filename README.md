@@ -40,7 +40,7 @@ Here the program is killed when it writes nothing for five seconds, and restarte
 With Blood 0.0.25, in your project:
 
 ```sh
-blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.1.0 --caps Clock,Process,Scheduler,Stdio
+blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.1.1 --caps Clock,Process,Scheduler,Stdio
 ```
 
 The father:
@@ -86,7 +86,6 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - **A step that was cut off has an unknown outcome.** The father cannot know whether a command went out before the crash.
 - **A beat proves only that the loop turns**, not that its results are right.
 - **Only a son that runs inside `heir` leaves when its father is killed with `kill -9`,** and only if the father watches for `.Beat`. Another program lives on, and a new father would start a second one beside it.
-- **An `heir` gets no `mercy`.** When it is asked to leave it is killed at once, so it cannot tidy up.
 - **A process that leaves the son's process group escapes**, for example with `setsid`. Daemons do that.
 - **The son's standard input and output belong to the father.** Beats are zero bytes on standard output, so a son must not write binary data there.
 - **`tell` runs in the father's loop.** While it blocks, nobody watches the son. With `dracul` that happens when the reader of its output is slow, and then a signal waits as well.

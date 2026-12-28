@@ -19,7 +19,7 @@ The program that watches is the **father**, the program it runs is the **son**. 
 Add the library, with Blood 0.0.25:
 
 ```sh
-blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.1.0 --caps Clock,Process,Scheduler,Stdio
+blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.1.1 --caps Clock,Process,Scheduler,Stdio
 ```
 
 This program plays both roles: it starts itself again as its own son. The first life fails at job 3, the second one finishes.
@@ -128,7 +128,7 @@ A son whose process ends is always noticed. `Watch` is about the harder case, a 
 | `sign` | `.Beat` | What counts as a sign of life |
 | `boot` | 10 s | How long a new son may take until its first sign |
 | `silence` | 5 s | How long it may be silent after that |
-| `mercy` | 5 s | How long it may take to leave when asked, before it is killed. [Not for an `heir`](#stopping) |
+| `mercy` | 5 s | How long it may take to leave when asked, before it is killed |
 | `forever` | `false` | Restart also after exit code 0. Otherwise that means the work is done |
 
 Choose `sign` by what the son can do:
@@ -213,11 +213,13 @@ A beat is one zero byte on standard output. Text never contains one, but binary 
 
 ## Stopping
 
-When `stop` returns `true`, the father closes the son's standard input and sends `SIGTERM`. After `mercy` he kills what is left of the son and its process group. What the son writes meanwhile still reaches `tell`.
+When `stop` returns `true`, the father sends `SIGTERM`. After `mercy` he kills what is left of the son and its process group. What the son writes meanwhile still reaches `tell`.
 
-**An `heir` gets no `mercy`.** The closed input looks to it like a dead father, so it is killed at once, even if it handles `SIGTERM`. A son that must tidy up before it leaves cannot use `heir` in 0.1.0. Without `heir` it gets its `mercy`, but outlives a father who is killed with `kill -9`.
+- **A son that does not handle `SIGTERM` ends at once.** One that does can [tidy up first](#tidy-up-before-leaving).
+- **With `.Output` and `.None` the son's standard input is closed as well,** for programs that wait for its end. With `.Beat` it stays open, because an `heir` takes a closed input for a dead father.
+- **In 0.1.0 an `heir` got no `mercy`** and was killed at once. Use 0.1.1.
 
-Either way, assume that a son can be cut off at any point. That can happen without `stop` too.
+Still, assume that a son can be cut off at any point. That can happen without `stop` too.
 
 ## Recipes
 
@@ -244,6 +246,26 @@ let _ = try std.sys.Signals.close(move asked)
 ```
 
 Open the signals before `reign`, so that none is missed.
+
+### Tidy up before leaving
+
+This is the son's side:
+
+```blood
+let asked = std.sys.Signals.open([.Term])?
+draculea.heir { =>
+    while !((try std.sys.Signals.try_recv(asked)) is .Ok(.Some(_))) {
+        draculea.beat()
+        work_a_little()
+    }
+    tidy_up()
+    0
+}
+// Never gets here, but the compiler wants the watcher closed.
+let _ = try std.sys.Signals.close(move asked)
+```
+
+Open the signals before `heir`. It starts a thread, and if that is older than the watcher, `SIGTERM` still ends the whole process. Be done within `mercy`.
 
 ### Keep finished work
 

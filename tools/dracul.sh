@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 . tools/lib.sh
 blood build dracul.main -o "$tmp/dracul" >/dev/null
 blood build trials.ancestor.main -o "$tmp/ancestor" >/dev/null
+blood build trials.gentle.main -o "$tmp/gentle" >/dev/null
 dracul=$tmp/dracul
 
 # Starts dracul in the background: $father, and its words in $err, the son's in $out.
@@ -45,6 +46,38 @@ case_no_mercy_for_the_deaf() {
     kill -TERM "$father"
     leaves_with 0
     gone "$(son_of 1)"
+}
+case_an_heir_may_tidy_up() {
+    start --beat -- "$tmp/gentle" 500
+    within 5 says "$err" '^ready'
+    kill -TERM "$father"
+    leaves_with 0
+    says "$err" '^tidy$'
+}
+case_mercy_ends_for_an_heir() {
+    start --beat --mercy 0.5 -- "$tmp/gentle" 60000
+    within 5 says "$err" '^ready'
+    kill -TERM "$father"
+    leaves_with 0
+    says "$err" '^tidying up' && gone "$(son_of 1)"
+}
+case_a_leaving_heir_dies_with_its_father() {
+    start --beat --mercy 60 -- "$tmp/gentle" 60000
+    within 5 says "$err" '^ready'
+    son=$(son_of 1)
+    kill -TERM "$father"
+    within 5 says "$err" '^tidying up'
+    kill -9 "$father"
+    wait "$father" 2>/dev/null || true
+    if ! within 3 gone "$son"; then kill -9 "$son"; echo 'the son lives'; return 1; fi
+}
+# A program that knows nothing of beats may wait for the end of its input instead of a signal.
+case_closed_input_ends_a_program() {
+    start --mercy 60 -- sh -c 'trap "" TERM; echo ready; cat; echo farewell'
+    within 5 says "$out" ready
+    kill -TERM "$father"
+    leaves_with 0
+    says "$out" farewell
 }
 case_stop_while_waiting() {
     start --backoff 60 -- false

@@ -125,7 +125,9 @@ priv fn pass_on(life: u64, bytes: Vec<u8>, tell: News -> ()) { if !bytes.is_empt
 /// Asks the son to leave, waits for `mercy`, and then kills what is left. What it says meanwhile is
 /// passed on, except in a cancelled scope, where nothing can be read any more.
 priv fn Life.depose(move l: Life, w: Watch, life: u64, tell: News -> ()) needs { std.sys.Process, std.sys.Clock } {
-    l.child.close_stdin()
+    // To an `heir` a closed input means that the father is dead, and it would kill itself at once. Its
+    // line stays open until it has left. Other programs may wait for the end of their input.
+    if w.sign != .Beat { l.child.close_stdin() }
     let pid = l.child.pid().to_u64()
     if pid != 0 { let _ = try std.sys.Process.kill(pid, SIGTERM) }
     let asked = std.sys.Clock.now()

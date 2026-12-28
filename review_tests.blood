@@ -90,3 +90,18 @@ test "time in which the father did not look is not the son's silence" {
     for _ in 0..3 { now += GLANCE_NS; v.look_up(now) }
     assert v.broken(w, now) is .Some(_)
 }
+
+test "a son that dies when its input is closed still gets mercy" {
+    provide { std.sys.Host } {
+        let heard: Vec<u8> = []
+        let from = std.sys.Clock.now()
+        // What `heir` does, in a shell: the end of the input means that the father is dead.
+        let heir = "exec 3<&0; (cat <&3 >/dev/null; kill -KILL -$$$$) & trap 'sleep 0.3; echo tidy; exit 0' TERM; while :; do printf '\\0'; sleep 0.02; done"
+        let w = Watch { mercy: std.time.seconds(5) }
+        let fate = reign(quick(), w, { _ => sh(heir) }, { => std.sys.Clock.now() - from > 300000000 }, { news =>
+            if news is .Said { bytes, .. } { for b in bytes { heard.push(b) } }
+        })?
+        assert fate == .Deposed(1)
+        assert heard == std.bytes.of_str("tidy\n")
+    }
+}

@@ -40,6 +40,9 @@ priv fn perish() needs { std.sys.Process } {
 /// Takes over standard input, which is the line to the father. Needs a father who watches for
 /// `Sign.Beat`: with another sign he sends nothing there, as a program that knows nothing of
 /// draculea might read it, and the son cannot tell a dead father from none.
+///
+/// A son that wants to tidy up on `SIGTERM` must open its `Signals` before it calls this. This starts
+/// a thread, and one that is older than the watcher still dies of the signal, with the whole process.
 @inline
 pub fn heir(work: () -> u8) needs { std.sys.Stdio, std.sys.Process, std.tasks.Tasks } {
     scope {

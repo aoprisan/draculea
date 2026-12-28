@@ -2,11 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
-## Unreleased
+## 0.1.1 (2026-12-28)
 
+- Fixed: an `heir` that is asked to leave now gets its `mercy`. In 0.1.0 it was killed at once, because the father closed its standard input first. With `Sign.Beat` that stays open now until the son has left. With the other signs nothing changes.
 - [A guide to the library](docs/library.md).
-- Known limit, in 0.1.0 as well: an `heir` that is asked to leave is killed at once, without `mercy`.
-- A soak test, `just soak`. No change to the library or to `dracul`.
+- A soak test, `just soak`.
 
 ## 0.1.0 (2026-12-28)
 

@@ -1,0 +1,29 @@
+/// An `heir` for `tools/dracul.sh` that needs time to leave: once it gets `SIGTERM` it tidies up for
+/// as many milliseconds as its argument says.
+namespace trials.gentle
+
+priv fn work(ms: i64, asked: std.sys.SignalWatcher) -> u8 needs { std.sys.Stdio, std.sys.Clock, std.sys.Signals } {
+    std.sys.Stdio.eprintln("ready")
+    while !((try std.sys.Signals.try_recv(asked)) is .Ok(.Some(_))) {
+        draculea.beat()
+        std.sys.Clock.sleep(std.time.millis(20))
+    }
+    std.sys.Stdio.eprintln("tidying up")
+    std.sys.Clock.sleep(std.time.millis(ms))
+    std.sys.Stdio.eprintln("tidy")
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() != 1 { return 2 }
+        let ms = std.num.parse_i64(args[0]) ?? { return 2 }
+        // Before `heir`, which starts a thread: one that is older than this would still die of the signal.
+        let asked = std.sys.Signals.open([.Term]) catch { std.sys.IoError { .. } => return 1 }
+        draculea.heir { => work(ms, asked) }
+        // Never gets here.
+        let _ = try std.sys.Signals.close(move asked)
+        0
+    }
+}
