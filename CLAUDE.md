@@ -17,6 +17,7 @@ Process supervision for Blood. A father process (Dracul) watches, kills and rest
 - `dracul/`: the command. A package of its own, because a `main` in the library would need host access wherever it is added.
 - `examples/`: `throne` (one program in both roles), `house` (several sons with leikari), `journal` (strigoi).
 - `tools/adopt.sh`: adds the last commit to an empty project and runs it there.
+- `tools/soak.sh`: thousands of sons that end in every way, then counts children, descriptors and memory of the father at rest. Short in CI, 20 minutes every night.
 - `trials/`: sons for the scripts in `tools/`, which test with real signals.
 - `model_tests.blood`: the model. Change it together with the loop in `reign`.
 - `review_tests.blood`: one test for each fault found in the review of M1.

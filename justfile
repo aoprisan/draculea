@@ -39,6 +39,10 @@ orphan:
 signals:
     tools/dracul.sh
 
+# Thousands of sons, and nothing may be left behind. `just soak 1200` for a long one
+soak seconds="30":
+    tools/soak.sh {{seconds}}
+
 # `blood pkg add` from an empty project. Takes the last commit
 adopt *args:
     tools/adopt.sh {{args}}

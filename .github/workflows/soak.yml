@@ -1,0 +1,31 @@
+name: Soak
+
+# Every night, and by hand. The short version runs with every push, in ci.yml.
+on:
+  schedule:
+    - cron: "23 1 * * *"
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: How long
+        default: "1200"
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/blood
+      - run: bash tools/soak.sh "$SECONDS_TO_SOAK"
+        env:
+          SECONDS_TO_SOAK: ${{ inputs.seconds || '1200' }}

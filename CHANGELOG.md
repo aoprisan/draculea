@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
+## Unreleased
+
+- A soak test, `just soak`. No change to the library or to `dracul`.
+
 ## 0.1.0 (2026-12-28)
 
 The first release, for Blood 0.0.25.

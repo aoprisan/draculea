@@ -75,6 +75,7 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - Tests with real processes and real signals, for the library and for `dracul`.
 - A model of father and son, in every order of events: at most one son alive, none after `reign` has returned, and no healthy one killed. The model mirrors the code by hand.
 - What a son started in its process group dies with it, also when the father is killed and the son is an `heir`.
+- Thousands of sons in a row, every night: no process, file descriptor or memory may be left behind.
 - A father that was stopped for longer than `silence` does not kill a healthy son.
 
 ## Limits

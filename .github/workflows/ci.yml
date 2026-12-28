@@ -26,3 +26,4 @@ jobs:
       - run: bash tools/orphan.sh
       - run: bash tools/dracul.sh
       - run: bash tools/adopt.sh
+      - run: bash tools/soak.sh 20
