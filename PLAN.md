@@ -30,6 +30,6 @@ It can: see `examples/house.blood`. Only one thing was missing, that a running `
 
 An example where the son keeps its finished steps with strigoi, so that a new life goes on where the old one stopped. Show a step in doubt as well.
 
-## M6. Release 0.1.0 (ready, not tagged)
+## M6. Release 0.1.0 (done)
 
 Changelog, tag, and a check that `blood pkg add` works from an empty project.
