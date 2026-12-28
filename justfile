@@ -39,6 +39,10 @@ orphan:
 signals:
     tools/dracul.sh
 
+# `blood pkg add` from an empty project. Takes the last commit
+adopt *args:
+    tools/adopt.sh {{args}}
+
 # Install `dracul` into ~/.local/bin
 install:
     mkdir -p ~/.local/bin

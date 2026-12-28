@@ -1,0 +1,12 @@
+# Changelog
+
+Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
+
+## 0.1.0 (2026-12-28)
+
+The first release, for Blood 0.0.25.
+
+- `reign`: starts a son, listens for signs of life, kills it when it hangs and restarts it when it dies, within a limit and with backoff.
+- `beat` and `heir`: for sons written in Blood. An `heir` does not outlive its father, and neither does what it started.
+- `dracul`: the command, for any program.
+- Examples: one son, several sons with leikari, and a son that goes on where it was cut off with strigoi.

@@ -29,7 +29,7 @@ pub enum Death {
 }
 
 /// How the reign ended. `lives` counts every start.
-@derive(Eq, Show)
+@derive(Copy, Eq, Show)
 pub enum Fate {
     /// The son left with exit code 0: the work is done.
     Done { lives: u64 }

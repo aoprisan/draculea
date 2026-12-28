@@ -19,7 +19,29 @@ The name: Drăculea is old Romanian for "son of Dracul". Vlad III Drăculea took
 | Keeps the mailbox | yes | no: memory is gone |
 | Cost of a restart | tiny | a new process |
 
-## Use it
+## From a shell
+
+`dracul` supervises any program:
+
+```sh
+just install                                     # into ~/.local/bin
+dracul --silence 5 --restarts 2 -- ./program args
+```
+
+Here the program is killed when it writes nothing for five seconds, and restarted at most twice a minute. Without `--silence` only its end counts. `dracul --help` lists the rest.
+
+- `SIGTERM`, `SIGINT`, `SIGHUP` and `SIGQUIT` stop the program politely: it gets `SIGTERM`, and `SIGKILL` after `--mercy` seconds.
+- The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, and 2 for wrong usage or a program that cannot be started.
+- The program's output passes through. `dracul` itself writes to standard error.
+- The program's standard input stays open and empty.
+
+## In Blood
+
+With Blood 0.0.25, in your project:
+
+```sh
+blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.1.0 --caps Clock,Process,Scheduler,Stdio
+```
 
 The father:
 
@@ -42,19 +64,33 @@ draculea.heir { =>
 
 Any other program works too, with `Watch { sign: .Output }` or `.None`.
 
-`just demo` shows a son that dies of a trap, then hangs, then does its work.
+## Examples
+
+- `just demo`: a son dies of a trap, then hangs, then does its work.
+- `just house`: three sons that depend on each other, as children of a leikari `Group`. One-for-one, one-for-all and rest-for-one work as they do there, and the sons leave in reverse order. Copy `House` from [`examples/house.blood`](examples/house.blood) if you need it.
+- `just journal`: a son keeps its finished steps with [strigoi](https://github.com/aoprisan/strigoi), so a new life goes on where the old one was cut off. One step ends up in doubt, and a person has to settle it.
+
+## What is checked
+
+- Tests with real processes and real signals, for the library and for `dracul`.
+- A model of father and son, in every order of events: at most one son alive, none after `reign` has returned, and no healthy one killed. The model mirrors the code by hand.
+- What a son started in its process group dies with it, also when the father is killed and the son is an `heir`.
+- A father that was stopped for longer than `silence` does not kill a healthy son.
 
 ## Limits
 
 - **A son's memory is gone after a restart.** What must survive belongs on disk.
 - **A step that was cut off has an unknown outcome.** The father cannot know whether a command went out before the crash.
 - **A beat proves only that the loop turns**, not that its results are right.
-- **Only a son that runs inside `heir` leaves when its father is killed.** Another program lives on, and a new father would start a second one beside it.
+- **Only a son that runs inside `heir` leaves when its father is killed with `kill -9`,** and only if the father watches for `.Beat`. Another program lives on, and a new father would start a second one beside it.
+- **A process that leaves the son's process group escapes**, for example with `setsid`. Daemons do that.
 - **The son's standard input and output belong to the father.** Beats are zero bytes on standard output, so a son must not write binary data there.
-- **`tell` runs in the father's loop.** While it blocks, nobody watches the son.
-- **One son per call.** For several, `fork` one `reign` each.
-- **Linux and macOS only.** Tested on Linux x86-64 so far.
-- **Not real-time.** The father looks up about every 50 ms, and later on a busy machine.
+- **`tell` runs in the father's loop.** While it blocks, nobody watches the son. With `dracul` that happens when the reader of its output is slow, and then a signal waits as well.
+- **In a cancelled scope the son's last words are lost**, because nothing can be read there any more.
+- **`nohup dracul` still stops when the terminal closes.** Use `setsid` instead.
+- **One son per call.** For several, see `just house`.
+- **Linux and macOS only.** Tested on Linux x86-64 by hand, and in CI on ARM and macOS as well.
+- **Not real-time.** The father looks up about every 50 ms, and later on a busy machine. Silence is counted only while he looks, so a hung son can be found late, but never early.
 
 ## Licence
 
