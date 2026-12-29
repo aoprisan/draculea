@@ -16,7 +16,7 @@ The program that watches is the **father**, the program it runs is the **son**. 
 
 ## A complete program
 
-Add the library, with Blood 0.0.25:
+Add the library, with Blood 0.0.26:
 
 ```sh
 blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.3.0 --caps Clock,Process,Scheduler,Stdio
