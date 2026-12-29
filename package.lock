@@ -4,9 +4,9 @@ Lock {
       name: "kv"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.25"
-      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
-      hash: "blake3:dedd98c6fabe3ceabe14b6c2ca57e55202c6ffeabf9b3885c8b6a5f0acbc798a"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:dd5429533e03c4aa85ad3c7c83beb3872366486639333d0cc053d91465b6d7e8"
       path: "pkg/kv"
       caps: [.Fs]
     }
@@ -14,9 +14,8 @@ Lock {
       name: "leikari"
       url: "https://github.com/aoprisan/leikari.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.1.0"
-      commit: "fad82c5a6ab5513b4097524fb531c439645c237a"
-      hash: "blake3:63060eaa528912c76fd276a502bd83876b7eeb4bcddf15e41f11f22172905e0a"
+      commit: "0802ae4b5a5cc574a9839717ba6a353f5ea5ba29"
+      hash: "blake3:600b2de58c97ef6e54747a961d840c47ce9162cd697925aa931dc0b5f1a5c68f"
       deps: ["sponn"]
       caps: [.Clock, .Random, .Scheduler]
     }
@@ -24,8 +23,9 @@ Lock {
       name: "sponn"
       url: "https://github.com/aoprisan/sponn.git"
       version: "0.1.1"
-      commit: "5f376137f050b277d994ab75f8b8cde57bcb06c0"
-      hash: "blake3:33dff4c45d7e4e488184fb68b6766acbd7de58bc73e1307c7c5b0e8038931215"
+      ref: "refs/tags/v0.1.1"
+      commit: "83064b4b81fa5c2d89959033eb6a5de18ad8cdaa"
+      hash: "blake3:4b4c4e05c3a3d2348d20db94d93aa25d85f03af7eecb42875e4e57a1a3beab4e"
     }
     LockedDep {
       name: "strigoi"
@@ -42,9 +42,9 @@ Lock {
       name: "verify"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"
-      ref: "refs/tags/v0.0.25"
-      commit: "427981f4d5a53da52eaa1f70b75170bd23c2de46"
-      hash: "blake3:aba798d9b2015ce8b0b00bd7c4b261c4eb4dce4e5ebe5681493b44d6226e4b0a"
+      ref: "refs/tags/v0.0.26"
+      commit: "5e39bf1df33b6f948a10ad29dc8060682bf0233d"
+      hash: "blake3:d25cf4bb535f147a3b9029e4cf117ea87a2aa94edfaf9d0b1d82c877823243f1"
       path: "pkg/verify"
       test_only: true
     }
