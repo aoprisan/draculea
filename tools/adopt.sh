@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Adds draculea to an empty project, as a stranger would, and runs the README's example there.
 # Takes the last commit of this checkout. With arguments, what they name instead:
-#   tools/adopt.sh https://github.com/aoprisan/draculea.git --tag=v0.1.1
+#   tools/adopt.sh https://github.com/aoprisan/draculea.git --tag=v0.2.0
 set -euo pipefail
 cd "$(dirname "$0")/.."
 . tools/lib.sh

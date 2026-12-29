@@ -19,7 +19,7 @@ The program that watches is the **father**, the program it runs is the **son**. 
 Add the library, with Blood 0.0.25:
 
 ```sh
-blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.1.1 --caps Clock,Process,Scheduler,Stdio
+blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.2.0 --caps Clock,Process,Scheduler,Stdio
 ```
 
 This program plays both roles: it starts itself again as its own son. The first life fails at job 3, the second one finishes.
@@ -220,7 +220,7 @@ When `stop` returns `true`, the father sends `SIGTERM`, or what `farewell` says.
 
 - **A son that does not handle `SIGTERM` ends at once.** One that does can [tidy up first](#tidy-up-before-leaving).
 - **With `.Output` and `.None` the son's standard input is closed as well,** for programs that wait for its end. With `.Beat` it stays open, because an `heir` takes a closed input for a dead father.
-- **In 0.1.0 an `heir` got no `mercy`** and was killed at once. Use 0.1.1.
+- **In 0.1.0 an `heir` got no `mercy`** and was killed at once. Fixed in 0.1.1.
 
 Still, assume that a son can be cut off at any point. That can happen without `stop` too.
 

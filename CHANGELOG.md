@@ -2,10 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
-## Unreleased
+## 0.2.0 (2026-12-29)
 
-- Two recipes in the [guide](docs/library.md#recipes), each with an example: beat only while no leikari actor is stuck, and wait longer than `silence`.
 - **May break:** `Fate` has a new case, `.Abdicated`, so a `match` on it needs one more arm.
+- Two recipes in the [guide](docs/library.md#recipes), each with an example: beat only while no leikari actor is stuck, and wait longer than `silence`.
 - `Watch.final_codes`, and `--final` for `dracul`: exit codes by which a son says that it needs a person, not another life.
 - `SIGUSR1` makes `dracul` restart its program politely. That does not count as a death.
 - `Watch.farewell`, and `--signal` for `dracul`: the signal that asks a son to leave, if it is not `SIGTERM`.
