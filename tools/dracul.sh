@@ -116,6 +116,46 @@ case_nohup() {
     says "$out" farewell
 }
 
+# ---- restart on request ----
+# Says which life it is, and goodbye.
+counted='trap "echo farewell; exit 0" TERM; echo "life $DRACUL_LIFE"; while :; do sleep 0.02; done'
+case_restart_on_request() {
+    # No restart is allowed, so a request that counted as a death would end it all.
+    start --restarts 0 -- sh -c "$counted"
+    for life in 1 2 3; do
+        within 5 says "$out" "life $life"
+        son=$(son_of $life)
+        [ "$life" = 3 ] || { kill -USR1 "$father"; within 5 gone "$son"; }
+    done
+    alive "$father"
+    kill -TERM "$father"
+    leaves_with 0
+    [ "$(grep -c farewell "$out")" = 3 ] && says "$err" 'restart on request'
+}
+case_restart_ends_a_wait() {
+    start --backoff 60 -- sh -c 'if [ "$DRACUL_LIFE" = 1 ]; then exit 1; fi; echo back; exit 0'
+    within 5 says "$err" 'life 2 in'
+    kill -USR1 "$father"
+    leaves_with 0
+    says "$out" back
+}
+case_restart_then_stop() {
+    start --mercy 1 -- sh -c 'trap "" TERM; echo ready; while :; do sleep 0.02; done'
+    within 5 says "$out" ready
+    kill -USR1 "$father"; sleep 0.2; kill -TERM "$father"
+    leaves_with 0
+    ! says "$err" 'life 2 begins'
+}
+case_stop_signal() {
+    # Not INT or QUIT: a script starts its background jobs with those ignored, and the son inherits it.
+    start --signal USR2 -- sh -c 'trap "echo chosen; exit 0" USR2; trap "echo terminated; exit 0" TERM; echo ready; while :; do sleep 0.02; done'
+    within 5 says "$out" ready
+    kill -TERM "$father"
+    leaves_with 0
+    says "$out" chosen && ! says "$out" terminated
+}
+case_no_such_signal() { start --signal KILL -- true; leaves_with 2; }
+
 # ---- a reader that does not read ----
 # Starts dracul with its output in a pipe that a sleeping $reader holds open. Its words go to $err.
 start_unread() {

@@ -3,7 +3,7 @@ namespace dracul
 
 /// Keep a program alive: kill it when it hangs, restart it when it dies
 @derive(cli.Command)
-@cli.Command(name: "dracul", version: "0.1.1", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program, 3 the program left with a --final code.\nSIGTERM, SIGINT, SIGQUIT and, without --nohup, SIGHUP stop the program politely.")
+@cli.Command(name: "dracul", version: "0.1.1", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program, 3 the program left with a --final code.\nSIGTERM, SIGINT, SIGQUIT and, without --nohup, SIGHUP stop the program politely.\nSIGUSR1 restarts it politely, which does not count as a death.\nThe program finds the number of its life in DRACUL_LIFE.")
 struct Orders {
     @cli.Command(help: "Kill the program when it writes nothing for this long (default: never)", value_name: "SECONDS")
     silence: Option<f64>,
@@ -13,6 +13,8 @@ struct Orders {
     boot: Option<f64>,
     @cli.Command(help: "Time to leave after a polite request, before the kill", default: "5", value_name: "SECONDS")
     mercy: f64,
+    @cli.Command(help: "The signal that asks it to leave: TERM, INT, QUIT, HUP, USR1 or USR2", default: "TERM", value_name: "NAME")
+    signal: str,
     @cli.Command(help: "Restarts allowed within --window", default: "2", value_name: "N")
     restarts: u64,
     @cli.Command(help: "The time in which restarts are counted", default: "60", value_name: "SECONDS")
@@ -42,8 +44,20 @@ priv fn policy_of(o: Orders) -> draculea.Policy fails { cli.Usage } {
     draculea.Policy { max_restarts: o.restarts, window: span("window", o.window)?, backoff: span("backoff", o.backoff)? }
 }
 
+priv fn signal_of(name: str) -> std.sys.Signal fails { cli.Usage } {
+    match name {
+        "TERM" => .Term
+        "INT" => .Int
+        "QUIT" => .Quit
+        "HUP" => .Hup
+        "USR1" => .Usr1
+        "USR2" => .Usr2
+        _ => fail cli.refuse("error: --signal must be TERM, INT, QUIT, HUP, USR1 or USR2")
+    }
+}
+
 priv fn watch_of(o: Orders) -> draculea.Watch fails { cli.Usage } {
-    let w = draculea.Watch { mercy: span("mercy", o.mercy)?, forever: o.forever }
+    let w = draculea.Watch { mercy: span("mercy", o.mercy)?, forever: o.forever, farewell: signal_of(o.signal)? }
     let codes: Vec<u8> = []
     for code in o.final {
         if code > 255 { fail cli.refuse("error: --final takes exit codes from 0 to 255") }
@@ -75,25 +89,50 @@ priv fn describe(d: draculea.Death) -> str {
     }
 }
 
+/// The program, with the number of its life in `DRACUL_LIFE`.
+priv fn command_of(o: Orders, life: u64) -> std.sys.Command needs { std.sys.Env } {
+    let c = std.sys.command(o.program[0])
+    c.args = o.program.slice(1, o.program.len())
+    let vars = std.sys.Env.vars()
+    // Entries that are not UTF-8 cannot be passed on this way. Then rather no number than an entry lost.
+    if vars.len() == std.sys.Env.vars_bytes().len() {
+        let all: Vec<str> = []
+        for v in vars { if v.0 != "DRACUL_LIFE" { all.push("${v.0}=${v.1}") } }
+        all.push("DRACUL_LIFE=$life")
+        c.env = .Some(all)
+    }
+    c
+}
+
 /// Reigns until the program is done, exiled or stopped. Gives the exit code.
-priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears, out: Outlet, err: Outlet) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } {
+priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears, out: Outlet, err: Outlet) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } {
     let lives: u64 = 0
-    let fate = try draculea.reign(policy, watch, { _ =>
-        let c = std.sys.command(o.program[0])
-        c.args = o.program.slice(1, o.program.len())
-        c
-    }, { =>
-        let _ = err.pour()
-        // If nobody reads the output any more, there is no point in going on.
-        !out.pour() || ears.asked_at() != 0
-    }, { news =>
-        match news {
-            .Said { bytes, .. } => out.say(ears, bytes)
-            .Crowned { life, pid } => { lives = life; err.tell(ears, "life $life begins, pid $pid") }
-            .Died { life, death, lived } => err.tell(ears, "life $life is over after ${ms(lived)} ms: ${describe(death)}")
-            .Waiting { life, wait } => err.tell(ears, "life $life in ${ms(wait)} ms")
+    loop {
+        // A new reign for each request, so nothing from the last one counts. Lives are counted on.
+        let earlier = lives
+        let fate = try draculea.reign(policy, watch, { life => command_of(o, earlier + life) }, { =>
+            let _ = err.pour()
+            // If nobody reads the output any more, there is no point in going on.
+            !out.pour() || ears.asked_at() != 0 || ears.again.load(.SeqCst)
+        }, { news =>
+            match news {
+                .Said { bytes, .. } => out.say(ears, bytes)
+                .Crowned { life, pid } => { lives = earlier + life; err.tell(ears, "life ${earlier + life} begins, pid $pid") }
+                .Died { life, death, lived } => err.tell(ears, "life ${earlier + life} is over after ${ms(lived)} ms: ${describe(death)}")
+                .Waiting { life, wait } => err.tell(ears, "life ${earlier + life} in ${ms(wait)} ms")
+            }
+        })
+        let stopped = ears.asked_at() != 0 || !out.heard()
+        if fate is .Ok(.Deposed { .. }) && !stopped && ears.again.swap(false, .SeqCst) {
+            err.tell(ears, "restart on request")
+            continue
         }
-    })
+        return farewell(o, fate, lives, ears, out, err)
+    }
+}
+
+/// Lets out the last words, and gives the exit code.
+priv fn farewell(o: Orders, fate: Result<draculea.Fate, std.sys.IoError>, lives: u64, ears: Ears, out: Outlet, err: Outlet) -> u8 needs { std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } {
     let lost = out.finish(ears)
     if lost > 0 { err.tell(ears, "$lost bytes of output were not read") }
     let code: u8 = match fate {
@@ -101,7 +140,7 @@ priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ea
         .Ok(.Done { .. }) => { err.tell(ears, "done"); 0 }
         .Ok(.Deposed { .. }) => if out.heard() { err.tell(ears, "stopped"); 0 } else { err.tell(ears, "nobody reads the output, stopped"); 1 }
         .Ok(.Abdicated { code, .. }) => { err.tell(ears, "exit code $code is final, a person has to look"); 3 }
-        .Ok(.Exiled { lives, .. }) => { err.tell(ears, "exiled after $lives ${if lives == 1 { "life" } else { "lives" }}"); 1 }
+        .Ok(.Exiled { .. }) => { err.tell(ears, "exiled after $lives ${if lives == 1 { "life" } else { "lives" }}"); 1 }
     }
     let _ = err.finish(ears)
     code
@@ -115,10 +154,10 @@ pub fn main() -> u8 {
             let policy = policy_of(orders)?
             let watch = watch_of(orders)?
             // Before the first son is born, or a signal could end the father alone.
-            let watcher = std.sys.Signals.open([.Term, .Int, .Hup, .Quit]) catch {
+            let watcher = std.sys.Signals.open([.Term, .Int, .Hup, .Quit, .Usr1]) catch {
                 std.sys.IoError { kind, .. } => { say("cannot listen for signals: ${kind.message()}"); return 1 }
             }
-            let ears = Ears { watcher: move watcher, nohup: orders.nohup, mercy_ns: std.num.max(watch.mercy.ns, 0).to_u64(), asked: std.sync.Atomic.new(0u64) }
+            let ears = Ears { watcher: move watcher, nohup: orders.nohup, mercy_ns: std.num.max(watch.mercy.ns, 0).to_u64(), asked: std.sync.Atomic.new(0u64), again: std.sync.Atomic.new(false) }
             let code = serve(orders, policy, watch, ears) catch {
                 std.sys.IoError { kind, .. } => { say("cannot watch the output: ${kind.message()}"); 1 }
             }
@@ -130,7 +169,7 @@ pub fn main() -> u8 {
 }
 
 /// Opens both ways out, and reigns.
-priv fn serve(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } fails { std.sys.IoError } {
+priv fn serve(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } fails { std.sys.IoError } {
     let out = Outlet.open(1)?
     let err = Outlet.open(2) catch { e => { Outlet.close(move out); fail e } }
     let code = rule(o, policy, watch, ears, out, err)

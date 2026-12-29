@@ -27,13 +27,15 @@ priv struct Flow {
 
 pub struct Outlet { priv fd: i32, priv flow: std.sync.Mutex<Flow> }
 
-/// The signals that stop the father, and when the first of them came.
-pub struct Ears { pub watcher: std.sys.SignalWatcher, pub nohup: bool, pub mercy_ns: u64, pub asked: std.sync.Atomic<u64> }
+/// The signals. `asked` is when the first one came that stops the father, and `again` whether one came
+/// that wants a new life for the program.
+pub struct Ears { pub again: std.sync.Atomic<bool>, pub watcher: std.sys.SignalWatcher, pub nohup: bool, pub mercy_ns: u64, pub asked: std.sync.Atomic<u64> }
 
 /// Looks for a signal. Gives the time of the first one that asked the father to stop, or 0.
 pub fn Ears.asked_at(e: Ears) -> u64 needs { std.sys.Signals, std.sys.Clock } {
     while (try std.sys.Signals.try_recv(e.watcher)) is .Ok(.Some(signal)) {
         if signal == .Hup && e.nohup { continue }
+        if signal == .Usr1 { e.again.store(true, .SeqCst); continue }
         if e.asked.load(.SeqCst) == 0 { e.asked.store(std.sys.Clock.now(), .SeqCst) }
     }
     e.asked.load(.SeqCst)
@@ -81,9 +83,10 @@ pub fn Outlet.pour(o: Outlet) -> bool needs { std.sys.Poll, std.sys.Stdio } {
 }
 
 /// Takes `bytes`. Waits only if too much is waiting already, and then no longer than until a signal
-/// comes, or, after that, until `mercy` is over.
+/// comes. After one that stops the father, until `mercy` is over.
 pub fn Outlet.say(o: Outlet, ears: Ears, bytes: [u8]) needs { std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.sys.Clock } {
     let before = ears.asked_at()
+    let again = ears.again.load(.SeqCst)
     o.flow.with { mut f =>
         if f.gone { return () }
         if f.lost > 0 { f.lost += bytes.len(); return () }
@@ -92,7 +95,7 @@ pub fn Outlet.say(o: Outlet, ears: Ears, bytes: [u8]) needs { std.sys.Poll, std.
         while f.left() > ROOM {
             let asked = ears.asked_at()
             // Back to `reign`, which has to ask the son to leave.
-            if asked != before { break }
+            if asked != before || ears.again.load(.SeqCst) != again { break }
             if asked != 0 && std.sys.Clock.now() - asked >= ears.mercy_ns { f.give_up(); break }
             f.pour(o.fd, GLANCE_NS)
         }

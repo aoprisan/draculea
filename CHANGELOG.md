@@ -7,6 +7,9 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor ve
 - Two recipes in the [guide](docs/library.md#recipes), each with an example: beat only while no leikari actor is stuck, and wait longer than `silence`.
 - **May break:** `Fate` has a new case, `.Abdicated`, so a `match` on it needs one more arm.
 - `Watch.final_codes`, and `--final` for `dracul`: exit codes by which a son says that it needs a person, not another life.
+- `SIGUSR1` makes `dracul` restart its program politely. That does not count as a death.
+- `Watch.farewell`, and `--signal` for `dracul`: the signal that asks a son to leave, if it is not `SIGTERM`.
+- `dracul` tells the program the number of its life, in `DRACUL_LIFE`.
 - `dracul --nohup` goes on when the terminal closes.
 - Fixed: when nobody read the output of `dracul`, it did not hear signals and did not notice that the program hung. Now up to 1 MiB of output waits while it goes on watching, and signals are always heard. After a stop, output that nobody takes is dropped, and `dracul` says how much.
 

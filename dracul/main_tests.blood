@@ -36,3 +36,9 @@ test "final exit codes" {
     assert (try watch_of(orders(["--final", "256", "x"])?)).is_err()
     assert (try orders(["--final", "three", "x"])).is_err()
 }
+
+test "the signal that asks the program to leave" {
+    assert watch_of(orders(["x"])?)?.farewell == .Term
+    assert watch_of(orders(["--signal", "INT", "x"])?)?.farewell == .Int
+    for bad in ["KILL", "int", "2", ""] { assert (try watch_of(orders(["--signal", bad.clone(), "x"])?)).is_err() }
+}

@@ -128,3 +128,17 @@ test "exit code 0 is final only for a son that works forever" {
         assert reign(quick(), w, { _ => sh("exit 0") }, { => false }, { _ => () })? == .Abdicated { lives: 1, code: 0 }
     }
 }
+
+test "the son is asked to leave with the signal it wants" {
+    provide { std.sys.Host } {
+        let heard: Vec<u8> = []
+        let from = std.sys.Clock.now()
+        let son = "trap 'echo quit; exit 0' QUIT; trap 'echo term; exit 0' TERM; while :; do sleep 0.02; done"
+        let w = Watch { sign: .None, farewell: .Quit }
+        let fate = reign(quick(), w, { _ => sh(son) }, { => std.sys.Clock.now() - from > 200000000 }, { news =>
+            if news is .Said { bytes, .. } { for b in bytes { heard.push(b) } }
+        })?
+        assert fate == .Deposed(1)
+        assert heard == std.bytes.of_str("quit\n")
+    }
+}

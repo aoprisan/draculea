@@ -11,8 +11,6 @@ const BEAT: u8 = 0
 /// How often the father looks up, so how late it can notice `stop` or a silence.
 const GLANCE_NS: u64 = 50000000
 
-const SIGTERM: i32 = 15
-
 /// How a life ended.
 @derive(Copy, Eq, Show)
 pub enum Death {
@@ -131,7 +129,7 @@ priv fn Life.depose(move l: Life, w: Watch, life: u64, tell: News -> ()) needs {
     // line stays open until it has left. Other programs may wait for the end of their input.
     if w.sign != .Beat { l.child.close_stdin() }
     let pid = l.child.pid().to_u64()
-    if pid != 0 { let _ = try std.sys.Process.kill(pid, SIGTERM) }
+    if pid != 0 { let _ = try std.sys.Process.kill(pid, w.farewell.number()) }
     let asked = std.sys.Clock.now()
     loop {
         let gone = (try l.child.try_wait()) is .Ok(.Some(_))

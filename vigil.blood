@@ -34,6 +34,8 @@ pub struct Watch {
     pub boot: std.time.Duration = std.time.seconds(10),
     /// How long it may be silent after that. Give it at least three beats' time.
     pub silence: std.time.Duration = std.time.seconds(5),
+    /// The signal that asks it to leave.
+    pub farewell: std.sys.Signal = .Term,
     /// How long a son that was asked to leave may take before it is killed.
     pub mercy: std.time.Duration = std.time.seconds(5),
     /// Restart also after exit code 0. Otherwise that means the work is done.

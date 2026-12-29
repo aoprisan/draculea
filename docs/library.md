@@ -128,6 +128,7 @@ A son whose process ends is always noticed. `Watch` is about the harder case, a 
 | `sign` | `.Beat` | What counts as a sign of life |
 | `boot` | 10 s | How long a new son may take until its first sign |
 | `silence` | 5 s | How long it may be silent after that |
+| `farewell` | `.Term` | The signal that asks a son to leave |
 | `mercy` | 5 s | How long it may take to leave when asked, before it is killed |
 | `forever` | `false` | Restart also after exit code 0. Otherwise that means the work is done |
 | `final_codes` | none | Exit codes after which another life would not help, for example `Codes.of([3, 78])`. See [below](#ask-for-a-person) |
@@ -215,7 +216,7 @@ A beat is one zero byte on standard output. Text never contains one, but binary 
 
 ## Stopping
 
-When `stop` returns `true`, the father sends `SIGTERM`. After `mercy` he kills what is left of the son and its process group. What the son writes meanwhile still reaches `tell`.
+When `stop` returns `true`, the father sends `SIGTERM`, or what `farewell` says. After `mercy` he kills what is left of the son and its process group. What the son writes meanwhile still reaches `tell`.
 
 - **A son that does not handle `SIGTERM` ends at once.** One that does can [tidy up first](#tidy-up-before-leaving).
 - **With `.Output` and `.None` the son's standard input is closed as well,** for programs that wait for its end. With `.Beat` it stays open, because an `heir` takes a closed input for a dead father.
@@ -260,6 +261,10 @@ if fate is .Abdicated { code, .. } { std.sys.Stdio.eprintln("exit code $code: pl
 ```
 
 Do not choose 101, which is what a trap in Blood gives. Exit code 0 means "done" and only counts here together with `forever`.
+
+### Restart on request
+
+`reign` has no request of its own for that. End it with `stop` and call it again. The new reign has forgotten the deaths of the old one and counts its lives from 1 again. `rule` in [`dracul/main.blood`](../dracul/main.blood) does this for `SIGUSR1`.
 
 ### Tidy up before leaving
 

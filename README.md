@@ -32,6 +32,9 @@ Here the program is killed when it writes nothing for five seconds, and restarte
 
 - `SIGTERM`, `SIGINT`, `SIGHUP` and `SIGQUIT` stop the program politely: it gets `SIGTERM`, and `SIGKILL` after `--mercy` seconds.
 - `--final 3,78` names exit codes after which a restart would not help, because the program needs a person.
+- `SIGUSR1` restarts the program politely, for example after a new build. That does not count as a death. If the new one cannot be started, `dracul` leaves with 1.
+- `--signal INT` asks the program to leave with another signal than `SIGTERM`. A script that starts `dracul` with `&` makes it and the program ignore `SIGINT` and `SIGQUIT`, so choose another one there.
+- The program finds the number of its life in `DRACUL_LIFE`, starting at 1.
 - The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, 2 for wrong usage or a program that cannot be started, and 3 when it left with a `--final` code.
 - The program's output passes through. `dracul` itself writes to standard error. If nobody reads for a while, up to 1 MiB waits. After a signal the reader has until the end of `--mercy`, and at least a second, to take the rest. What it leaves is dropped, and `dracul` says how much.
 - With `--nohup` it goes on when the terminal closes. Send its output to a file then, or it stops because nobody reads it.
