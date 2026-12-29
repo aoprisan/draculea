@@ -3,7 +3,7 @@ namespace dracul
 
 /// Keep a program alive: kill it when it hangs, restart it when it dies
 @derive(cli.Command)
-@cli.Command(name: "dracul", version: "0.1.1", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program.\nSIGTERM, SIGINT, SIGHUP and SIGQUIT stop the program politely.")
+@cli.Command(name: "dracul", version: "0.1.1", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program, 3 the program left with a --final code.\nSIGTERM, SIGINT, SIGQUIT and, without --nohup, SIGHUP stop the program politely.")
 struct Orders {
     @cli.Command(help: "Kill the program when it writes nothing for this long (default: never)", value_name: "SECONDS")
     silence: Option<f64>,
@@ -21,6 +21,10 @@ struct Orders {
     backoff: f64,
     @cli.Command(help: "Restart the program also after exit code 0")
     forever: bool,
+    @cli.Command(help: "Exit codes after which a restart would not help, for example 3,78", delimiter: ",", value_name: "CODES")
+    final: Vec<u64>,
+    @cli.Command(help: "Go on when the terminal closes (SIGHUP). Send the output elsewhere, or it has no reader left")
+    nohup: bool,
     @cli.Command(positional: true, help: "The program and its arguments", trailing_var_arg: true)
     program: Vec<str>,
 }
@@ -40,6 +44,12 @@ priv fn policy_of(o: Orders) -> draculea.Policy fails { cli.Usage } {
 
 priv fn watch_of(o: Orders) -> draculea.Watch fails { cli.Usage } {
     let w = draculea.Watch { mercy: span("mercy", o.mercy)?, forever: o.forever }
+    let codes: Vec<u8> = []
+    for code in o.final {
+        if code > 255 { fail cli.refuse("error: --final takes exit codes from 0 to 255") }
+        codes.push(code.to_u8())
+    }
+    w.final_codes = draculea.Codes.of(codes)
     if o.silence is .Some(s) { w.silence = span("silence", s)? }
     w.sign = if o.beat { .Beat } else if o.silence.is_some() { .Output } else { .None }
     // Somebody who allows a minute of silence does not expect the first word within ten seconds.
@@ -48,7 +58,7 @@ priv fn watch_of(o: Orders) -> draculea.Watch fails { cli.Usage } {
     w
 }
 
-/// The father's own words. A closed standard error must not kill him: the son would be left alone.
+/// The father's own words, before he reigns.
 priv fn say(line: str) needs { std.sys.Stdio } {
     let _ = try std.sys.Stdio.write_err_bytes_no_sigpipe(std.bytes.of_str("dracul: $line\n"))
 }
@@ -66,33 +76,35 @@ priv fn describe(d: draculea.Death) -> str {
 }
 
 /// Reigns until the program is done, exiled or stopped. Gives the exit code.
-priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, asked: std.sys.SignalWatcher) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals } {
-    // Atomic only because both closures below need it.
-    let deaf = std.sync.Atomic.new(false)
+priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears, out: Outlet, err: Outlet) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } {
     let lives: u64 = 0
-    let fate = draculea.reign(policy, watch, { _ =>
+    let fate = try draculea.reign(policy, watch, { _ =>
         let c = std.sys.command(o.program[0])
         c.args = o.program.slice(1, o.program.len())
         c
-    }, { => deaf.load(.SeqCst) || (try std.sys.Signals.try_recv(asked)) is .Ok(.Some(_)) }, { news =>
+    }, { =>
+        let _ = err.pour()
+        // If nobody reads the output any more, there is no point in going on.
+        !out.pour() || ears.asked_at() != 0
+    }, { news =>
         match news {
-            // If nobody reads the output any more, there is no point in going on.
-            .Said { bytes, .. } => if (try std.sys.Stdio.write_out_no_sigpipe(bytes)) is .Err(_) { deaf.store(true, .SeqCst) }
-            .Crowned { life, pid } => { lives = life; say("life $life begins, pid $pid") }
-            .Died { life, death, lived } => say("life $life is over after ${ms(lived)} ms: ${describe(death)}")
-            .Waiting { life, wait } => say("life $life in ${ms(wait)} ms")
+            .Said { bytes, .. } => out.say(ears, bytes)
+            .Crowned { life, pid } => { lives = life; err.tell(ears, "life $life begins, pid $pid") }
+            .Died { life, death, lived } => err.tell(ears, "life $life is over after ${ms(lived)} ms: ${describe(death)}")
+            .Waiting { life, wait } => err.tell(ears, "life $life in ${ms(wait)} ms")
         }
-    }) catch {
-        std.sys.IoError { kind, .. } => {
-            say("${o.program[0]}: ${kind.message()}")
-            return if lives == 0 { 2 } else { 1 }
-        }
+    })
+    let lost = out.finish(ears)
+    if lost > 0 { err.tell(ears, "$lost bytes of output were not read") }
+    let code: u8 = match fate {
+        .Err(e) => { err.tell(ears, "${o.program[0]}: ${e.kind.message()}"); if lives == 0 { 2 } else { 1 } }
+        .Ok(.Done { .. }) => { err.tell(ears, "done"); 0 }
+        .Ok(.Deposed { .. }) => if out.heard() { err.tell(ears, "stopped"); 0 } else { err.tell(ears, "nobody reads the output, stopped"); 1 }
+        .Ok(.Abdicated { code, .. }) => { err.tell(ears, "exit code $code is final, a person has to look"); 3 }
+        .Ok(.Exiled { lives, .. }) => { err.tell(ears, "exiled after $lives ${if lives == 1 { "life" } else { "lives" }}"); 1 }
     }
-    match fate {
-        .Done(_) => { say("done"); 0 }
-        .Deposed(_) => if deaf.load(.SeqCst) { say("nobody reads the output, stopped"); 1 } else { say("stopped"); 0 }
-        .Exiled { lives, .. } => { say("exiled after $lives ${if lives == 1 { "life" } else { "lives" }}"); 1 }
-    }
+    let _ = err.finish(ears)
+    code
 }
 
 pub fn main() -> u8 {
@@ -103,12 +115,26 @@ pub fn main() -> u8 {
             let policy = policy_of(orders)?
             let watch = watch_of(orders)?
             // Before the first son is born, or a signal could end the father alone.
-            let asked = std.sys.Signals.open([.Term, .Int, .Hup, .Quit]) catch {
+            let watcher = std.sys.Signals.open([.Term, .Int, .Hup, .Quit]) catch {
                 std.sys.IoError { kind, .. } => { say("cannot listen for signals: ${kind.message()}"); return 1 }
             }
-            let code = rule(orders, policy, watch, asked)
-            let _ = try std.sys.Signals.close(move asked)
+            let ears = Ears { watcher: move watcher, nohup: orders.nohup, mercy_ns: std.num.max(watch.mercy.ns, 0).to_u64(), asked: std.sync.Atomic.new(0u64) }
+            let code = serve(orders, policy, watch, ears) catch {
+                std.sys.IoError { kind, .. } => { say("cannot watch the output: ${kind.message()}"); 1 }
+            }
+            let Ears { watcher, .. } = move ears
+            let _ = try std.sys.Signals.close(move watcher)
             code
         } catch { u => cli.report(u) }
     }
+}
+
+/// Opens both ways out, and reigns.
+priv fn serve(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears) -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } fails { std.sys.IoError } {
+    let out = Outlet.open(1)?
+    let err = Outlet.open(2) catch { e => { Outlet.close(move out); fail e } }
+    let code = rule(o, policy, watch, ears, out, err)
+    Outlet.close(move out)
+    Outlet.close(move err)
+    code
 }

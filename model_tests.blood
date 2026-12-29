@@ -37,6 +37,8 @@ enum Act {
     Bear, Stillbirth,
     /// The son works on, says so, or stops doing either.
     Beat, Hang, Die,
+    /// Leaves with a final code: the father returns without another life.
+    Abdicate,
     /// Time passes. During a freeze it does so for nobody but the clock.
     Tick, Freeze,
     Look, WatchFails, Rest,
@@ -57,6 +59,7 @@ struct World {
     away: u64,
     quiet: u64,
     asked: bool,
+    abdicated: bool,
     frozen_once: bool,
     deaths: u64,
     murdered: bool,
@@ -80,13 +83,13 @@ impl verify.Model<World, Act> for Reign {
     fn init(_m: Self, mut out: Vec<World>) {
         out.push(World {
             father: .Bearing, alive: 0, hung: false, worked: 0, beat: false, away: 0, quiet: 0,
-            asked: false, frozen_once: false, deaths: 0, murdered: false,
+            asked: false, abdicated: false, frozen_once: false, deaths: 0, murdered: false,
         })
     }
     fn actions(_m: Self, w: World, mut out: Vec<Act>) {
         // A state that is already wrong needs no successors.
         if w.alive > 1 || w.murdered || (w.father == .Returned && w.alive > 0) { return }
-        for a in [Act.Bear, .Stillbirth, .Beat, .Hang, .Die, .Tick, .Freeze, .Look, .WatchFails, .Rest, .Ask] { out.push(a) }
+        for a in [Act.Bear, .Stillbirth, .Beat, .Hang, .Die, .Abdicate, .Tick, .Freeze, .Look, .WatchFails, .Rest, .Ask] { out.push(a) }
     }
     fn step(m: Self, w: World, a: Act) -> Option<World> {
         let next = w
@@ -107,6 +110,7 @@ impl verify.Model<World, Act> for Reign {
             .Beat => { if !healthy || w.beat { return .None }; next.beat = true; next.worked = 0 }
             .Hang => { if !healthy { return .None }; next.hung = true }
             .Die => { if !healthy { return .None }; next.alive -= 1 }
+            .Abdicate => { if !healthy { return .None }; next.alive -= 1; next.abdicated = true }
             .Tick => {
                 // Healthy means that the next beat comes in time.
                 if healthy && w.worked >= BEAT_EVERY { return .None }
@@ -122,7 +126,10 @@ impl verify.Model<World, Act> for Reign {
                     next.father = .Returned
                     return .Some(next)
                 }
-                if w.alive == 0 { mourned(mut next); return .Some(next) }
+                if w.alive == 0 {
+                    if w.abdicated { next.father = .Returned } else { mourned(mut next) }
+                    return .Some(next)
+                }
                 next.away = 0
                 next.quiet = w.quiet + if m.mutant == .CountsItsOwnAbsence { w.away } else { std.num.min(w.away, LAPSE) }
                 if w.beat && m.mutant != .JudgesBeforeReading { next.quiet = 0; next.beat = false }
@@ -151,7 +158,7 @@ impl verify.Model<World, Act> for Reign {
 impl verify.Named<Act> for Reign {
     fn action_name(_m: Self, a: Act) -> str {
         match a {
-            .Bear => "bear", .Stillbirth => "stillbirth", .Beat => "beat", .Hang => "hang", .Die => "die", .Tick => "tick",
+            .Bear => "bear", .Stillbirth => "stillbirth", .Beat => "beat", .Hang => "hang", .Die => "die", .Abdicate => "abdicate", .Tick => "tick",
             .Freeze => "freeze", .Look => "look", .WatchFails => "watch fails", .Rest => "rest", .Ask => "ask",
         }
     }

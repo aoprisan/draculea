@@ -43,3 +43,11 @@ test "only what counts as a sign breaks the silence" {
     assert v.broken(w, 117) is .Some(_)
     assert v.broken(Watch { sign: .None }, 9999) is .None
 }
+
+test "a set of codes holds what was put in, and nothing else" {
+    let c = Codes.of([0, 3, 63, 64, 127, 128, 255, 3])
+    let found: Vec<u8> = []
+    for code in 0u64..256 { if c.contains(code.to_u8()) { found.push(code.to_u8()) } }
+    assert found == [0, 3, 63, 64, 127, 128, 255]
+    for code in 0u64..256 { assert !Codes.none().contains(code.to_u8()) }
+}

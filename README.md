@@ -31,8 +31,10 @@ dracul --silence 5 --restarts 2 -- ./program args
 Here the program is killed when it writes nothing for five seconds, and restarted at most twice a minute. Without `--silence` only its end counts. `dracul --help` lists the rest.
 
 - `SIGTERM`, `SIGINT`, `SIGHUP` and `SIGQUIT` stop the program politely: it gets `SIGTERM`, and `SIGKILL` after `--mercy` seconds.
-- The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, and 2 for wrong usage or a program that cannot be started.
-- The program's output passes through. `dracul` itself writes to standard error.
+- `--final 3,78` names exit codes after which a restart would not help, because the program needs a person.
+- The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, 2 for wrong usage or a program that cannot be started, and 3 when it left with a `--final` code.
+- The program's output passes through. `dracul` itself writes to standard error. If nobody reads for a while, up to 1 MiB waits. After a signal the reader has until the end of `--mercy`, and at least a second, to take the rest. What it leaves is dropped, and `dracul` says how much.
+- With `--nohup` it goes on when the terminal closes. Send its output to a file then, or it stops because nobody reads it.
 - The program's standard input stays open and empty.
 
 ## In Blood
@@ -90,9 +92,9 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - **Only a son that runs inside `heir` leaves when its father is killed with `kill -9`,** and only if the father watches for `.Beat`. Another program lives on, and a new father would start a second one beside it.
 - **A process that leaves the son's process group escapes**, for example with `setsid`. Daemons do that.
 - **The son's standard input and output belong to the father.** Beats are zero bytes on standard output, so a son must not write binary data there.
-- **`tell` runs in the father's loop.** While it blocks, nobody watches the son. With `dracul` that happens when the reader of its output is slow, and then a signal waits as well.
+- **`tell` runs in the father's loop.** While it blocks, nobody watches the son. With `dracul` that happens only when the reader of its output is more than 1 MiB behind, and signals are heard even then.
 - **In a cancelled scope the son's last words are lost**, because nothing can be read there any more.
-- **`nohup dracul` still stops when the terminal closes.** Use `setsid` instead.
+- **`nohup dracul` still stops when the terminal closes.** Use `dracul --nohup`, and send its output to a file.
 - **One son per call.** For several, see `just house`.
 - **Linux and macOS only.** Tested on Linux, on x86-64 and ARM. macOS was in CI up to 0.1.1 and is no longer tested.
 - **Not real-time.** The father looks up about every 50 ms, and later on a busy machine. Silence is counted only while he looks, so a hung son can be found late, but never early.

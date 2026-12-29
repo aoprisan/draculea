@@ -55,17 +55,13 @@ priv fn son(dir: str, life: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sy
 /// Lives are counted on from `lived`, so that only the first two ever misbehave.
 priv fn father(dir: str, lived: u64) -> draculea.Fate needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
     let me = std.sys.Process.self_path()?
-    // Atomic only because both closures below need it.
-    let doubt = std.sync.Atomic.new(false)
-    draculea.reign(draculea.Policy { max_restarts: 5 }, draculea.Watch { silence: std.time.seconds(1) }, { life =>
+    let watch = draculea.Watch { silence: std.time.seconds(1), final_codes: draculea.Codes.of([IN_DOUBT]) }
+    draculea.reign(draculea.Policy { max_restarts: 5 }, watch, { life =>
         let c = std.sys.command(me)
         c.args = ["son", dir.clone(), "${lived + life}"]
         c
-    }, { => doubt.load(.SeqCst) }, { news =>
-        if news is .Died { life, death, .. } {
-            say("father: life ${lived + life} is over: $death")
-            if death == .Code(IN_DOUBT) { doubt.store(true, .SeqCst) }
-        }
+    }, { => false }, { news =>
+        if news is .Died { life, death, .. } { say("father: life ${lived + life} is over: $death") }
     })?
 }
 
@@ -85,7 +81,7 @@ priv fn settle(dir: str) needs { std.sys.Fs, std.sys.Stdio } fails { strigoi.Hal
 priv fn story(dir: str) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { strigoi.Halt, std.sys.IoError } {
     let first = father(dir, 0)?
     say("father: $first")
-    if first != .Deposed(3) { return 1 }
+    if !(first is .Abdicated { lives: 3, .. }) { return 1 }
     settle(dir)?
     let second = father(dir, 3)?
     say("father: $second")

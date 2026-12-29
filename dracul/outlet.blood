@@ -1,0 +1,130 @@
+/// Where words go out: standard output or standard error. Whoever reads there may be slow, or stop
+/// reading, and that must not keep the father from watching the son or hearing a signal. So words
+/// wait here, and leave only when the reader has room for them.
+namespace dracul
+
+/// This many bytes may wait while the father goes on. With more than that he waits for the reader.
+const ROOM: u64 = 1048576
+
+/// What one write takes at most. A pipe that says it has room takes this much without blocking: that
+/// is `PIPE_BUF` on macOS, and Linux promises more.
+const SIP: u64 = 512
+
+const GLANCE_NS: u64 = 50000000
+
+priv struct Flow {
+    poller: std.sys.Poller,
+    /// A file is always ready and cannot be polled.
+    always_ready: bool,
+    waiting: Vec<u8>,
+    /// How much of `waiting` has left.
+    sent: u64,
+    /// The reader is gone.
+    gone: bool,
+    /// Bytes given up. From the first of them on all are: better no end than a hole.
+    lost: u64,
+}
+
+pub struct Outlet { priv fd: i32, priv flow: std.sync.Mutex<Flow> }
+
+/// The signals that stop the father, and when the first of them came.
+pub struct Ears { pub watcher: std.sys.SignalWatcher, pub nohup: bool, pub mercy_ns: u64, pub asked: std.sync.Atomic<u64> }
+
+/// Looks for a signal. Gives the time of the first one that asked the father to stop, or 0.
+pub fn Ears.asked_at(e: Ears) -> u64 needs { std.sys.Signals, std.sys.Clock } {
+    while (try std.sys.Signals.try_recv(e.watcher)) is .Ok(.Some(signal)) {
+        if signal == .Hup && e.nohup { continue }
+        if e.asked.load(.SeqCst) == 0 { e.asked.store(std.sys.Clock.now(), .SeqCst) }
+    }
+    e.asked.load(.SeqCst)
+}
+
+pub fn Outlet.open(fd: i32) -> Outlet needs { std.sys.Poll } fails { std.sys.IoError } {
+    let poller = std.sys.Poll.open()?
+    let always_ready = (try std.sys.Poll.register(mut poller, fd, std.sys.Token { raw: 1 }, .of(.Writable))).is_err()
+    Outlet { fd, flow: std.sync.Mutex.new(Flow { poller, always_ready, waiting: [], sent: 0, gone: false, lost: 0 }) }
+}
+
+/// Waits for at most `within_ns` until the reader has room, or is gone.
+priv fn Flow.ready(mut f: Flow, within_ns: u64) -> bool needs { std.sys.Poll } {
+    if f.always_ready { return true }
+    let events: Vec<std.sys.PollEvent> = []
+    // If it cannot be asked, a write has to find out.
+    (std.sys.Poll.wait(mut f.poller, mut events, .Some(within_ns)) catch { std.sys.IoError { .. } => 1 }) > 0
+}
+
+/// Lets out what the reader has room for. Waits for at most `within_ns` if there is none.
+priv fn Flow.pour(mut f: Flow, fd: i32, within_ns: u64) needs { std.sys.Poll, std.sys.Stdio } {
+    let wait = within_ns
+    while !f.gone && f.sent < f.waiting.len() && f.ready(wait) {
+        wait = 0
+        let upto = std.num.min(f.waiting.len(), f.sent + SIP)
+        let done = if fd == 2 { try std.sys.Stdio.write_err_bytes_no_sigpipe(f.waiting[f.sent..upto]) }
+            else { try std.sys.Stdio.write_out_no_sigpipe(f.waiting[f.sent..upto]) }
+        if done.is_err() { f.gone = true }
+        f.sent = upto
+    }
+    if f.gone || f.sent == f.waiting.len() { f.waiting.clear(); f.sent = 0 }
+}
+
+priv fn Flow.left(f: Flow) -> u64 { f.waiting.len() - f.sent }
+
+priv fn Flow.give_up(mut f: Flow) {
+    f.lost += f.left()
+    f.waiting.clear()
+    f.sent = 0
+}
+
+/// Lets out what it can without waiting. Says whether anybody is still there to read.
+pub fn Outlet.pour(o: Outlet) -> bool needs { std.sys.Poll, std.sys.Stdio } {
+    o.flow.with { mut f => f.pour(o.fd, 0); !f.gone }
+}
+
+/// Takes `bytes`. Waits only if too much is waiting already, and then no longer than until a signal
+/// comes, or, after that, until `mercy` is over.
+pub fn Outlet.say(o: Outlet, ears: Ears, bytes: [u8]) needs { std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.sys.Clock } {
+    let before = ears.asked_at()
+    o.flow.with { mut f =>
+        if f.gone { return () }
+        if f.lost > 0 { f.lost += bytes.len(); return () }
+        for b in bytes { f.waiting.push(b) }
+        f.pour(o.fd, 0)
+        while f.left() > ROOM {
+            let asked = ears.asked_at()
+            // Back to `reign`, which has to ask the son to leave.
+            if asked != before { break }
+            if asked != 0 && std.sys.Clock.now() - asked >= ears.mercy_ns { f.give_up(); break }
+            f.pour(o.fd, GLANCE_NS)
+        }
+    }
+}
+
+/// Waits until everything was read. After a signal the reader gets what is left of `mercy`, and at
+/// least a second. Gives the number of bytes nobody took.
+pub fn Outlet.finish(o: Outlet, ears: Ears) -> u64 needs { std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.sys.Clock } {
+    let from = std.sys.Clock.now()
+    o.flow.with { mut f =>
+        f.pour(o.fd, 0)
+        while f.left() > 0 {
+            let asked = ears.asked_at()
+            let now = std.sys.Clock.now()
+            if asked != 0 && now - asked >= ears.mercy_ns && now - from >= 1000000000 { f.give_up(); break }
+            f.pour(o.fd, GLANCE_NS)
+        }
+        f.lost
+    }
+}
+
+/// Whether anybody is still there to read.
+pub fn Outlet.heard(o: Outlet) -> bool { o.flow.with { mut f => !f.gone } }
+
+pub fn Outlet.close(move o: Outlet) needs { std.sys.Poll } {
+    let Outlet { flow, .. } = move o
+    let f = std.sync.Mutex.into_inner(move flow)
+    let _ = try std.sys.Poll.close(mut f.poller)
+}
+
+/// Says a line of the father's own.
+pub fn Outlet.tell(o: Outlet, ears: Ears, line: str) needs { std.sys.Poll, std.sys.Stdio, std.sys.Signals, std.sys.Clock } {
+    o.say(ears, std.bytes.of_str("dracul: $line\n"))
+}
