@@ -1,0 +1,72 @@
+/// A son that waits longer than its father's `silence`, without being taken for a hung one.
+///
+/// strigoi's `sleep_until`, `haunt` and `vigil` sleep where the son cannot call `beat`. They do it through
+/// the clock that they are given, so give them one that beats.
+namespace draculea_examples.patience
+
+/// The clock below it, but a sleep beats twice a second.
+pub layer BeatingClock: std.sys.Clock needs { std.sys.Clock, std.sys.Stdio } {
+    fn sleep(d: std.time.Duration) {
+        let end = std.sys.Clock.now() + (if d.ns < 0 { 0 } else { d.ns.to_u64() })
+        while true {
+            draculea.beat()
+            let now = std.sys.Clock.now()
+            if now >= end { return }
+            std.sys.Clock.sleep(std.time.nanos(std.num.min(end - now, 500_000_000)))
+        }
+    }
+    ..
+}
+
+@derive(Eq, Show)
+struct Busy {}
+
+/// Waits three seconds, then tries twice with two seconds between.
+priv fn job(dir: str) needs { std.sys.Fs, std.sys.Clock } fails { strigoi.Halt } {
+    let l = strigoi.rise(dir, "patience")?
+    defer strigoi.Life.rest(move l)?
+    strigoi.sleep_until(mut l, "wait", std.time.Timestamp { ns: std.sys.Clock.wall().ns + 3_000_000_000 })?
+    let tries: u64 = 0
+    let _ = strigoi.haunt(mut l, "ask", strigoi.Haunting { pause: std.time.seconds(2) }) { =>
+        tries += 1
+        let answer: Result<u64, Busy> = if tries == 1 { .Err(Busy {}) } else { .Ok(tries) }
+        answer
+    }?
+}
+
+priv fn son(dir: str, how: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
+    draculea.beat()
+    try {
+        if how == "beating" { provide { BeatingClock } { job(dir)? } } else { job(dir)? }
+        0
+    } catch { halt => { std.sys.Stdio.eprintln("  son: halted: $halt"); 1 } }
+}
+
+priv fn father(dir: str, how: str) -> draculea.Fate needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    // One life only, to see whether it is enough.
+    let fate = draculea.reign(draculea.Policy { max_restarts: 0 }, draculea.Watch { silence: std.time.seconds(1) }, { _ =>
+        let c = std.sys.command(me)
+        c.args = ["son", dir.clone(), how.clone()]
+        c
+    }, { => false }, { _ => })?
+    std.sys.Stdio.eprintln("father: with a $how clock: $fate")
+    fate
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 3 && args[0] == "son" {
+            let (dir, how) = (args[1].clone(), args[2].clone())
+            draculea.heir { => son(dir, how) }
+        }
+        try {
+            let dir = std.r#test.TempDir.with_prefix("draculea-patience")?
+            defer std.r#test.TempDir.close_quiet(move dir)
+            let plain = father(std.path.join(dir.path(), "plain"), "plain")?
+            let beating = father(std.path.join(dir.path(), "beating"), "beating")?
+            if plain is .Exiled { last: .Silent { .. }, .. } && beating == .Done(1) { std.sys.Stdio.eprintln("ok: only the clock that beats lets it wait"); 0 } else { 1 }
+        } catch { std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("$path: ${kind.message()}"); 1 } }
+    }
+}

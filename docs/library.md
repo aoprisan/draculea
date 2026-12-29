@@ -273,6 +273,68 @@ A new life starts with nothing. Write to disk what must survive, and let the son
 
 A step that was cut off may or may not have happened, and nobody can tell from the outside. If it must not happen twice, look before you repeat it.
 
+### Beat only while no actor is stuck
+
+A son full of [leikari](https://github.com/aoprisan/leikari) actors has a gap. leikari starts over an actor that crashes, but one whose handler never returns it can only see, not end. draculea can end anything, but it sees only the beats. If the loop that beats is not the thread that hangs, the son looks healthy for ever.
+
+So ask leikari before every beat:
+
+```blood
+/// Longer than any message may take.
+const STUCK_NS: u64 = 500_000_000
+
+priv fn is_well(group: leikari.Group) -> bool needs { std.sys.Process } {
+    while group.next_crash() is .Some(crash) {
+        if crash.verdict is .GaveUp { std.sys.Process.exit(1) }
+    }
+    group.busy(std.time.nanos(STUCK_NS)).is_empty()
+}
+```
+
+```blood
+if is_well(group) { draculea.beat() }
+```
+
+- **A crash** stays leikari's business. The father hears nothing of it.
+- **A hang** stops the beats, and the father kills the son after `STUCK_NS` and `silence` together.
+- **If leikari gives up,** the son leaves with an error, and the father gives it a new life. It leaves with `exit`, because a `scope` would wait for the other actors, and one of them may hang.
+- **Waiting inside a handler counts as work,** also for an `ask`. Choose `STUCK_NS` longer than that.
+- **Only actors are watched.** Other threads, such as a stream of kvisl, can still hang unseen.
+- **Ask the outermost group** if you have groups in groups.
+
+[`examples/crew.blood`](../examples/crew.blood) shows a crash and a hang.
+
+### Wait longer than `silence`
+
+A son that sleeps does not beat. In your own loop, sleep in short pieces. But some libraries sleep for you: strigoi's `sleep_until`, `haunt` and `vigil` do, and with the default `silence` of 5 seconds the father kills a healthy son in the middle of the wait.
+
+If they sleep through `std.sys.Clock`, as these three do, give them a clock that beats:
+
+```blood
+pub layer BeatingClock: std.sys.Clock needs { std.sys.Clock, std.sys.Stdio } {
+    fn sleep(d: std.time.Duration) {
+        let end = std.sys.Clock.now() + (if d.ns < 0 { 0 } else { d.ns.to_u64() })
+        while true {
+            draculea.beat()
+            let now = std.sys.Clock.now()
+            if now >= end { return }
+            std.sys.Clock.sleep(std.time.nanos(std.num.min(end - now, 500_000_000)))
+        }
+    }
+    ..
+}
+```
+
+```blood
+provide { BeatingClock } { strigoi.sleep_until(mut l, "wait", deadline)? }
+```
+
+- **Put it around the wait, not around the whole son.** With it, a loop that sleeps and never gets anywhere looks alive.
+- **It covers sleeping only.** A try inside `haunt` that takes long still has to beat by itself.
+- **For a wait of hours**, an omen with a deadline is better: the journal is free meanwhile, and your own loop beats.
+
+[`examples/patience.blood`](../examples/patience.blood) runs the same job with a plain clock and with this one.
+
 ### Several sons
 
 `reign` keeps one son. For several, call it once in a `fork` each. If they depend on each other, copy `House` from [`examples/house.blood`](../examples/house.blood).
@@ -284,6 +346,8 @@ A step that was cut off may or may not have happened, and nobody can tell from t
 | Every life ends as `.Silent` after 10 s | The son never beats. Call `beat`, or set `sign` to `.Output` or `.None` |
 | `.Silent` although the program writes | It holds its output back, or `sign` is `.Beat` |
 | `.Silent` now and then | One job takes longer than `silence`. Raise it, or beat more often |
+| `.Silent` during a wait of strigoi | It sleeps without beating. See [Wait longer than `silence`](#wait-longer-than-silence) |
+| A son that does nothing is never killed | The loop that beats is not the thread that hangs. See [Beat only while no actor is stuck](#beat-only-while-no-actor-is-stuck) |
 | Nothing arrives as `.Said` | The son writes to standard error, or holds its output back |
 | `reign` fails at once | The program does not exist or may not be run. `path` in the error names it |
 | `.Exiled` very soon | The son dies at every start. Look at `last` and at its standard error |

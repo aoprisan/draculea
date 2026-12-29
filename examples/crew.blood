@@ -1,0 +1,94 @@
+/// A son full of leikari actors. leikari starts over the one that crashes. One that hangs it can only
+/// see, and draculea can only end what stops beating. So the son beats while leikari sees nobody stuck.
+///
+/// In life 1 actor 0 crashes, and nobody outside notices. Then actor 1 hangs, while the loop that beats
+/// goes on turning. The father kills that life, and life 2 does the work.
+namespace draculea_examples.crew
+
+/// Longer than any message may take. The father finds a hang after this and his `silence`.
+const STUCK_NS: u64 = 500_000_000
+
+/// Whether the son may beat. If leikari has given up it leaves at once: a new life is the only cure, and
+/// returning would wait for the actors, which may hang.
+priv fn is_well(group: leikari.Group) -> bool needs { std.sys.Process, std.sys.Stdio } {
+    while group.next_crash() is .Some(crash) {
+        std.sys.Stdio.eprintln("  leikari: actor ${crash.path[0]}: ${crash.verdict}")
+        if crash.verdict is .GaveUp { std.sys.Process.exit(1) }
+    }
+    group.busy(std.time.nanos(STUCK_NS)).is_empty()
+}
+
+/// Ten jobs for each actor. In life 1, job 2 crashes actor 0 and job 5 hangs actor 1.
+priv fn toil(group: leikari.Group, me: u64, life: str, jobs: std.sync.Channel<u64>, left: std.sync.Atomic<u64>) needs { std.sys.Clock } {
+    let _ = group.run(me, jobs, { => 0u64 }, { (mut done: u64, move job: u64) -> leikari.Step =>
+        if life == "1" && me == 0 && job == 2 { return leikari.Step.Crash { reason: "job $job" } }
+        if life == "1" && me == 1 && job == 5 { std.sys.Clock.sleep(std.time.seconds(3600)) }
+        done += 1
+        leikari.Step.Continue
+    })
+    let _ = left.fetch_add(1, .SeqCst)
+}
+
+priv fn work(life: str) -> u8 needs { std.sys.Clock, std.sys.Process, std.sys.Stdio, std.tasks.Tasks } {
+    let group = leikari.Group.new(.OneForOne, .{ backoff: std.time.millis(50) }, 2)
+    let a = std.sync.Channel.new<u64>(16)
+    let b = std.sync.Channel.new<u64>(16)
+    let left = std.sync.Atomic.new(0u64)
+    scope {
+        let first = fork { toil(group, 0, life, a, left) }
+        let second = fork { toil(group, 1, life, b, left) }
+        for job in 0u64..10 {
+            if is_well(group) { draculea.beat() }
+            let _ = a.send(job)
+            let _ = b.send(job)
+            std.sys.Clock.sleep(std.time.millis(50))
+        }
+        // No more jobs. An actor ends once its mailbox is empty.
+        a.close()
+        b.close()
+        while left.load(.SeqCst) < 2 {
+            if is_well(group) { draculea.beat() }
+            std.sys.Clock.sleep(std.time.millis(50))
+        }
+        std.tasks.Task.join_ok(move first)
+        std.tasks.Task.join_ok(move second)
+    }
+    std.sync.Channel.release(move a)
+    std.sync.Channel.release(move b)
+    leikari.Group.release(move group)
+    0
+}
+
+priv fn father() -> u8 needs { std.sys.Process, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError } {
+    let me = std.sys.Process.self_path()?
+    let silent: u64 = 0
+    // Without the question to leikari, life 1 would beat for ever. This ends such a run with an error.
+    let end = std.sys.Clock.now() + 20_000_000_000
+    let fate = draculea.reign(draculea.Policy {}, draculea.Watch { silence: std.time.seconds(1) }, { life =>
+        let c = std.sys.command(me)
+        c.args = ["son", "$life"]
+        c
+    }, { => std.sys.Clock.now() > end }, { news =>
+        match news {
+            .Crowned { life, .. } => std.sys.Stdio.eprintln("father: life $life begins")
+            .Died { life, death, .. } => {
+                std.sys.Stdio.eprintln("father: life $life is over: $death")
+                if death is .Silent { .. } { silent += 1 }
+            }
+            _ => {}
+        }
+    })?
+    std.sys.Stdio.eprintln("father: $fate")
+    if fate == .Done(2) && silent == 1 { std.sys.Stdio.eprintln("ok: the crash stayed inside, the hang did not"); 0 } else { 1 }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let args = std.os.args()
+        if args.len() == 2 && args[0] == "son" {
+            let life = args[1].clone()
+            draculea.heir { => work(life) }
+        }
+        father() catch { std.sys.IoError { kind, path } => { std.sys.Stdio.eprintln("father: $path: ${kind.message()}"); 1 } }
+    }
+}

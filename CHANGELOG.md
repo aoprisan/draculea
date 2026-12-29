@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
+## Unreleased
+
+- Two recipes in the [guide](docs/library.md#recipes), each with an example: beat only while no leikari actor is stuck, and wait longer than `silence`.
+
 ## 0.1.1 (2026-12-28)
 
 - Fixed: an `heir` that is asked to leave now gets its `mercy`. In 0.1.0 it was killed at once, because the father closed its standard input first. With `Sign.Beat` that stays open now until the son has left. With the other signs nothing changes.

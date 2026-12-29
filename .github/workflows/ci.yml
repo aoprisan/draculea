@@ -23,6 +23,8 @@ jobs:
       - run: blood run draculea_examples.throne.main
       - run: blood run draculea_examples.house.main
       - run: blood run draculea_examples.journal.main
+      - run: blood run draculea_examples.crew.main
+      - run: blood run draculea_examples.patience.main
       - run: bash tools/orphan.sh
       - run: bash tools/dracul.sh
       - run: bash tools/adopt.sh

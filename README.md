@@ -71,6 +71,8 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - `just demo`: a son dies of a trap, then hangs, then does its work.
 - `just house`: three sons that depend on each other, as children of a leikari `Group`. One-for-one, one-for-all and rest-for-one work as they do there, and the sons leave in reverse order. Copy `House` from [`examples/house.blood`](examples/house.blood) if you need it.
 - `just journal`: a son keeps its finished steps with [strigoi](https://github.com/aoprisan/strigoi), so a new life goes on where the old one was cut off. One step ends up in doubt, and a person has to settle it.
+- `just crew`: a son full of [leikari](https://github.com/aoprisan/leikari) actors. A crash stays inside, and a hang stops the beats.
+- `just patience`: a son that waits longer than `silence` and is not killed for it.
 
 ## What is checked
 

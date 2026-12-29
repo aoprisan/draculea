@@ -31,6 +31,14 @@ house:
 journal:
     blood run draculea_examples.journal.main
 
+# A crash that leikari handles, and a hang that only the father can end
+crew:
+    blood run draculea_examples.crew.main
+
+# Waiting longer than `silence`, with a clock that beats
+patience:
+    blood run draculea_examples.patience.main
+
 # kill -9 the father: the son must not outlive it
 orphan:
     tools/orphan.sh
@@ -52,4 +60,4 @@ install:
     mkdir -p ~/.local/bin
     blood build dracul.main --release -o ~/.local/bin/dracul
 
-ci: fetch check test orphan signals house journal
+ci: fetch check test orphan signals house journal crew patience
