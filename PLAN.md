@@ -24,7 +24,7 @@ It can: see `examples/house.blood`. Only one thing was missing, that a running `
 - A `verify` model of father and son: at most one son alive, and none after the father has returned.
 - Sons that start grandchildren: they die with the son. Test it.
 - A father that was stopped (`SIGSTOP`) for longer than `silence` does not kill a healthy son. Test it.
-- macOS in CI.
+- macOS in CI (taken out again after 0.1.1).
 
 ## M5. With strigoi (done)
 

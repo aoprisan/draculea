@@ -94,7 +94,7 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - **In a cancelled scope the son's last words are lost**, because nothing can be read there any more.
 - **`nohup dracul` still stops when the terminal closes.** Use `setsid` instead.
 - **One son per call.** For several, see `just house`.
-- **Linux and macOS only.** Tested on Linux x86-64 by hand, and in CI on ARM and macOS as well.
+- **Linux and macOS only.** Tested on Linux, on x86-64 and ARM. macOS was in CI up to 0.1.1 and is no longer tested.
 - **Not real-time.** The father looks up about every 50 ms, and later on a busy machine. Silence is counted only while he looks, so a hung son can be found late, but never early.
 
 ## Licence
