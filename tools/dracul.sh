@@ -87,6 +87,11 @@ case_stop_while_waiting() {
 }
 case_done() { start -- true; leaves_with 0; }
 case_exiled() { start --restarts 1 --backoff 0.01 -- false; leaves_with 1; says "$err" 'exiled after 2 lives'; }
+case_final_code() {
+    start --final 3,78 --backoff 0.01 -- sh -c 'exit 78'
+    leaves_with 3
+    says "$err" 'exit code 78 is final' && ! says "$err" 'life 2'
+}
 case_usage() { start --silence soon -- true; leaves_with 2; }
 case_no_program() { start; leaves_with 2; }
 case_missing_program() { start -- /no/such/program; leaves_with 2; }

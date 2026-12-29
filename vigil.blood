@@ -11,6 +11,21 @@ pub enum Sign {
     Beat
 }
 
+/// A set of exit codes.
+@derive(Copy, Eq, Show)
+pub struct Codes { priv bits: [u64; 4] }
+
+/// The set of these codes, in any order.
+pub fn Codes.of(codes: [u8]) -> Codes {
+    let c = Codes.none()
+    for code in codes { c.bits[code.to_u64() / 64] |= 1u64 << (code.to_u64() % 64) }
+    c
+}
+
+pub fn Codes.none() -> Codes { Codes { bits: [0, 0, 0, 0] } }
+
+pub fn Codes.contains(c: Codes, code: u8) -> bool { (c.bits[code.to_u64() / 64] >> (code.to_u64() % 64)) & 1 == 1 }
+
 /// How to watch over a son.
 @derive(Copy, Eq, Show)
 pub struct Watch {
@@ -23,6 +38,8 @@ pub struct Watch {
     pub mercy: std.time.Duration = std.time.seconds(5),
     /// Restart also after exit code 0. Otherwise that means the work is done.
     pub forever: bool = false,
+    /// Exit codes by which a son says that another life would not help, because it needs a person.
+    pub final_codes: Codes = Codes.none(),
 }
 
 /// The most that counts as silence between two looks. A father who was away for longer, because the

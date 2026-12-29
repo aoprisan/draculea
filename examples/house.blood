@@ -68,6 +68,8 @@ pub fn House.keep(
         match fate {
             .Done(_) => leikari.Step.Stop
             .Exiled { last, .. } => leikari.Step.Crash { reason: "$last" }
+            // Neither would another life help its brothers. They stay.
+            .Abdicated { .. } => leikari.Step.Stop
             .Deposed(_) => {
                 // leikari knows why, and looks before it hands this out: start over, or leave.
                 let _ = desk.try_send(.Reign)

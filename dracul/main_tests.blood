@@ -29,3 +29,10 @@ test "nonsense is refused" {
     assert (try orders(["--silence", "soon", "x"])).is_err()
     assert (try orders(["--no-such-flag", "x"])).is_err()
 }
+
+test "final exit codes" {
+    let w = watch_of(orders(["--final", "3,78", "--final", "255", "x"])?)?
+    assert w.final_codes == draculea.Codes.of([255, 78, 3])
+    assert (try watch_of(orders(["--final", "256", "x"])?)).is_err()
+    assert (try orders(["--final", "three", "x"])).is_err()
+}

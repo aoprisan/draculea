@@ -31,7 +31,8 @@ dracul --silence 5 --restarts 2 -- ./program args
 Here the program is killed when it writes nothing for five seconds, and restarted at most twice a minute. Without `--silence` only its end counts. `dracul --help` lists the rest.
 
 - `SIGTERM`, `SIGINT`, `SIGHUP` and `SIGQUIT` stop the program politely: it gets `SIGTERM`, and `SIGKILL` after `--mercy` seconds.
-- The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, and 2 for wrong usage or a program that cannot be started.
+- `--final 3,78` names exit codes after which a restart would not help, because the program needs a person.
+- The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, 2 for wrong usage or a program that cannot be started, and 3 when it left with a `--final` code.
 - The program's output passes through. `dracul` itself writes to standard error.
 - The program's standard input stays open and empty.
 

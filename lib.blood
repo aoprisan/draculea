@@ -35,6 +35,8 @@ pub enum Fate {
     Done { lives: u64 }
     /// Too many deaths inside the window. This is for whoever stands above the father.
     Exiled { lives: u64, last: Death }
+    /// The son left with one of `Watch.final_codes`: it needs a person, not another life.
+    Abdicated { lives: u64, code: u8 }
     /// `stop` said so, or the scope around the father was cancelled.
     Deposed { lives: u64 }
 }
@@ -218,6 +220,7 @@ pub fn reign(
         if last == .Code(0) && !watch.forever { return .Done(lives) }
         let now = std.sys.Clock.now()
         tell(.Died { life: lives, death: last, lived: std.time.nanos(since(now, born)) })
+        if last is .Code(code) && watch.final_codes.contains(code) { return .Abdicated { lives, code } }
         match restarts.died(policy, now) {
             .None => return .Exiled { lives, last }
             .Some(wait) => {

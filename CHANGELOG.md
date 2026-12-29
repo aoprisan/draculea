@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
+## Unreleased
+
+- **May break:** `Fate` has a new case, `.Abdicated`, so a `match` on it needs one more arm.
+- `Watch.final_codes`, and `--final` for `dracul`: exit codes by which a son says that it needs a person, not another life.
+
 ## 0.1.1 (2026-12-28)
 
 - Fixed: an `heir` that is asked to leave now gets its `mercy`. In 0.1.0 it was killed at once, because the father closed its standard input first. With `Sign.Beat` that stays open now until the son has left. With the other signs nothing changes.

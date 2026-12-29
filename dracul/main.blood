@@ -3,7 +3,7 @@ namespace dracul
 
 /// Keep a program alive: kill it when it hangs, restart it when it dies
 @derive(cli.Command)
-@cli.Command(name: "dracul", version: "0.1.1", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program.\nSIGTERM, SIGINT, SIGHUP and SIGQUIT stop the program politely.")
+@cli.Command(name: "dracul", version: "0.1.1", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program, 3 the program left with a --final code.\nSIGTERM, SIGINT, SIGHUP and SIGQUIT stop the program politely.")
 struct Orders {
     @cli.Command(help: "Kill the program when it writes nothing for this long (default: never)", value_name: "SECONDS")
     silence: Option<f64>,
@@ -21,6 +21,8 @@ struct Orders {
     backoff: f64,
     @cli.Command(help: "Restart the program also after exit code 0")
     forever: bool,
+    @cli.Command(help: "Exit codes after which a restart would not help, for example 3,78", delimiter: ",", value_name: "CODES")
+    final: Vec<u64>,
     @cli.Command(positional: true, help: "The program and its arguments", trailing_var_arg: true)
     program: Vec<str>,
 }
@@ -40,6 +42,12 @@ priv fn policy_of(o: Orders) -> draculea.Policy fails { cli.Usage } {
 
 priv fn watch_of(o: Orders) -> draculea.Watch fails { cli.Usage } {
     let w = draculea.Watch { mercy: span("mercy", o.mercy)?, forever: o.forever }
+    let codes: Vec<u8> = []
+    for code in o.final {
+        if code > 255 { fail cli.refuse("error: --final takes exit codes from 0 to 255") }
+        codes.push(code.to_u8())
+    }
+    w.final_codes = draculea.Codes.of(codes)
     if o.silence is .Some(s) { w.silence = span("silence", s)? }
     w.sign = if o.beat { .Beat } else if o.silence.is_some() { .Output } else { .None }
     // Somebody who allows a minute of silence does not expect the first word within ten seconds.
@@ -91,6 +99,7 @@ priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, asked: s
     match fate {
         .Done(_) => { say("done"); 0 }
         .Deposed(_) => if deaf.load(.SeqCst) { say("nobody reads the output, stopped"); 1 } else { say("stopped"); 0 }
+        .Abdicated { code, .. } => { say("exit code $code is final, a person has to look"); 3 }
         .Exiled { lives, .. } => { say("exiled after $lives ${if lives == 1 { "life" } else { "lives" }}"); 1 }
     }
 }

@@ -102,3 +102,29 @@ test "no son is born if the father should stop at once" {
         assert reign(quick(), plain(), { _ => sh("exit 0") }, { => true }, { _ => () })? == .Deposed(0)
     }
 }
+
+test "a son that needs a person is not restarted" {
+    provide { std.sys.Host } {
+        let w = Watch { sign: .None, final_codes: Codes.of([3, 78]) }
+        let news: Vec<str> = []
+        // Another code still means another life.
+        let fate = reign(quick(), w, { n => sh(if n == 1 { "exit 4" } else { "exit 78" }) }, { => false }, { n =>
+            match n {
+                .Died { death, .. } => news.push("$death")
+                .Waiting { .. } => news.push("waiting")
+                _ => {}
+            }
+        })?
+        assert fate == .Abdicated { lives: 2, code: 78 }
+        assert news == ["Death.Code { code: 4 }", "waiting", "Death.Code { code: 78 }"]
+    }
+}
+
+test "exit code 0 is final only for a son that works forever" {
+    provide { std.sys.Host } {
+        let w = Watch { sign: .None, final_codes: Codes.of([0]) }
+        assert reign(quick(), w, { _ => sh("exit 0") }, { => false }, { _ => () })? == .Done(1)
+        w.forever = true
+        assert reign(quick(), w, { _ => sh("exit 0") }, { => false }, { _ => () })? == .Abdicated { lives: 1, code: 0 }
+    }
+}

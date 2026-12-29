@@ -130,6 +130,7 @@ A son whose process ends is always noticed. `Watch` is about the harder case, a 
 | `silence` | 5 s | How long it may be silent after that |
 | `mercy` | 5 s | How long it may take to leave when asked, before it is killed |
 | `forever` | `false` | Restart also after exit code 0. Otherwise that means the work is done |
+| `final_codes` | none | Exit codes after which another life would not help, for example `Codes.of([3, 78])`. See [below](#ask-for-a-person) |
 
 Choose `sign` by what the son can do:
 
@@ -188,6 +189,7 @@ Choose `sign` by what the son can do:
 |---|---|---|
 | `.Done { lives }` | The son left with exit code 0 | Nothing |
 | `.Exiled { lives, last }` | It died too often. `last` is the last death | Report it. Restarting did not help |
+| `.Abdicated { lives, code }` | The son left with one of `final_codes` | Let a person look. Restarting would not help |
 | `.Deposed { lives }` | `stop` said so, or the scope around `reign` was cancelled | Nothing: you asked for it |
 
 ## `beat` and `heir`: the son
@@ -246,6 +248,18 @@ let _ = try std.sys.Signals.close(move asked)
 ```
 
 Open the signals before `reign`, so that none is missed.
+
+### Ask for a person
+
+Some troubles stay the same in the next life: a missing setting, or a step that may or may not have happened. Agree on an exit code for them. The father then returns at once, with no wait and no other life:
+
+```blood
+let watch = draculea.Watch { final_codes: draculea.Codes.of([3]) }
+let fate = draculea.reign(draculea.Policy {}, watch, { _ => std.sys.command("./worker") }, { => false }, { _ => })?
+if fate is .Abdicated { code, .. } { std.sys.Stdio.eprintln("exit code $code: please look at it") }
+```
+
+Do not choose 101, which is what a trap in Blood gives. Exit code 0 means "done" and only counts here together with `forever`.
 
 ### Tidy up before leaving
 
