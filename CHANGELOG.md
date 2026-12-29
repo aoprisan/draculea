@@ -2,11 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
-## Unreleased
+## 0.3.1 (2026-12-29)
 
-- For Blood 0.0.26. The library and `dracul` are the same.
+For Blood 0.0.26. The library and `dracul` are the same as in 0.3.0.
 
-- The recipe for [waiting longer than `silence`](docs/library.md#wait-longer-than-silence) uses the heartbeat of strigoi 0.6 in place of a clock written by hand. The examples use strigoi 0.6 too. The library and `dracul` are the same.
+- The recipe for [waiting longer than `silence`](docs/library.md#wait-longer-than-silence) uses the heartbeat of strigoi 0.6 in place of a clock written by hand. The examples use strigoi 0.6 too.
 
 ## 0.3.0 (2026-12-29)
 
