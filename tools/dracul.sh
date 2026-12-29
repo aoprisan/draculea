@@ -106,6 +106,67 @@ case_nobody_reads() {
     "$dracul" --mercy 1 -- sh -c 'while :; do echo busy; sleep 0.01; done' 2>"$tmp/$case.err" | head -1 >/dev/null || code=${PIPESTATUS[0]}
     [ "$code" = 1 ] && says "$tmp/$case.err" 'nobody reads'
 }
+case_nohup() {
+    start --nohup -- sh -c "$polite"
+    within 5 says "$out" ready
+    kill -HUP "$father"; sleep 0.4
+    alive "$father" && ! says "$out" farewell
+    kill -TERM "$father"
+    leaves_with 0
+    says "$out" farewell
+}
+
+# ---- a reader that does not read ----
+# Starts dracul with its output in a pipe that a sleeping $reader holds open. Its words go to $err.
+start_unread() {
+    err=$tmp/$case.err
+    mkfifo "$tmp/$case.pipe"
+    sleep 60 <"$tmp/$case.pipe" &
+    reader=$!
+    "$dracul" "$@" >"$tmp/$case.pipe" 2>"$err" &
+    father=$!
+}
+much='head -c 3000000 /dev/zero | tr "\0" x'
+case_signal_while_nobody_reads() {
+    start_unread --mercy 0.5 -- sh -c "$much; sleep 60"
+    sleep 1
+    local from=$SECONDS
+    kill -TERM "$father"
+    leaves_with 0 || { kill "$reader"; return 1; }
+    kill "$reader"
+    [ $((SECONDS - from)) -le 5 ] && says "$err" 'were not read' && gone "$(son_of 1)"
+}
+case_signal_when_done_but_nobody_reads() {
+    start_unread --mercy 0.5 -- sh -c 'head -c 300000 /dev/zero | tr "\0" x'
+    sleep 1
+    alive "$father"
+    kill -TERM "$father"
+    leaves_with 0 || { kill "$reader"; return 1; }
+    kill "$reader"
+}
+case_a_hung_son_is_found_while_nobody_reads() {
+    start_unread --silence 0.5 --boot 0.5 --restarts 0 -- sh -c 'head -c 300000 /dev/zero | tr "\0" x; sleep 60'
+    within 5 says "$err" 'silent for' || { kill "$reader"; kill -9 "$father"; return 1; }
+    kill "$reader"
+    leaves_with 1
+}
+case_a_slow_reader_gets_everything() {
+    err=$tmp/$case.err
+    local n
+    n=$("$dracul" -- sh -c "$much" 2>"$err" | { sleep 1; tr -d '\n' | wc -c; })
+    [ "$((n))" = 3000000 ] || { echo "$n bytes"; return 1; }
+}
+case_words_and_output_in_one_unread_pipe() {
+    mkfifo "$tmp/$case.pipe"; err=$tmp/$case.err; : >"$err"
+    sleep 60 <"$tmp/$case.pipe" &
+    reader=$!
+    "$dracul" --mercy 0.5 --backoff 0 --window 0 -- sh -c 'head -c 9000 /dev/zero | tr "\0" x; exit 1' >"$tmp/$case.pipe" 2>&1 &
+    father=$!
+    sleep 1
+    kill -TERM "$father"
+    leaves_with 0 || { kill "$reader"; return 1; }
+    kill "$reader"
+}
 
 # ---- grandchildren ----
 born() { within 5 says "$err" grandson; read -r son grandson <<<"$(family)"; alive "$son" && alive "$grandson"; }
