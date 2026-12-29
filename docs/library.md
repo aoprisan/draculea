@@ -325,34 +325,27 @@ if is_well(group) { draculea.beat() }
 
 ### Wait longer than `silence`
 
-A son that sleeps does not beat. In your own loop, sleep in short pieces. But some libraries sleep for you: strigoi's `sleep_until`, `haunt` and `vigil` do, and with the default `silence` of 5 seconds the father kills a healthy son in the middle of the wait.
+A son that sleeps does not beat. In your own loop, sleep in short pieces. But some libraries sleep for you. strigoi's `sleep_until`, `haunt` and `vigil` do, and so does an omen that lingers. With the default `silence` of 5 seconds the father kills a healthy son in the middle of the wait.
 
-If they sleep through `std.sys.Clock`, as these three do, give them a clock that beats:
+From 0.6 on, strigoi can beat while it waits. Tell it how:
 
 ```blood
-pub layer BeatingClock: std.sys.Clock needs { std.sys.Clock, std.sys.Stdio } {
-    fn sleep(d: std.time.Duration) {
-        let end = std.sys.Clock.now() + (if d.ns < 0 { 0 } else { d.ns.to_u64() })
-        while true {
-            draculea.beat()
-            let now = std.sys.Clock.now()
-            if now >= end { return }
-            std.sys.Clock.sleep(std.time.nanos(std.num.min(end - now, 500_000_000)))
-        }
-    }
-    ..
+pub layer Heart.Father: strigoi.Heart needs { std.sys.Stdio } { fn beat() { draculea.beat() } }
+```
+
+```blood
+provide { Heart.Father } {
+    provide { strigoi.Beating(std.time.seconds(1)) } { strigoi.sleep_until(mut l, "wait", deadline)? }
 }
 ```
 
-```blood
-provide { BeatingClock } { strigoi.sleep_until(mut l, "wait", deadline)? }
-```
-
+- **Beat at least three times within `silence`.** `Beating` takes the time between two beats.
+- **Another library that sleeps through `std.sys.Clock`** beats in there too, since `Beating` is a clock.
 - **Put it around the wait, not around the whole son.** With it, a loop that sleeps and never gets anywhere looks alive.
 - **It covers sleeping only.** A try inside `haunt` that takes long still has to beat by itself.
-- **For a wait of hours**, an omen with a deadline is better: the journal is free meanwhile, and your own loop beats.
+- **For a wait of hours**, an omen with a deadline that doesn't linger is better: the journal is free meanwhile, and your own loop beats.
 
-[`examples/patience.blood`](../examples/patience.blood) runs the same job with a plain clock and with this one.
+[`examples/patience.blood`](../examples/patience.blood) runs the same job without a heartbeat and with one.
 
 ### Several sons
 

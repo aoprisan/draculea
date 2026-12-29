@@ -1,22 +1,13 @@
 /// A son that waits longer than its father's `silence`, without being taken for a hung one.
 ///
-/// strigoi's `sleep_until`, `haunt` and `vigil` sleep where the son cannot call `beat`. They do it through
-/// the clock that they are given, so give them one that beats.
+/// strigoi's `sleep_until`, `haunt` and `vigil` sleep where the son cannot call `beat`. Inside
+/// `strigoi.Beating` they give a sign of life through a `Heart`, and this one beats for the father.
 namespace draculea_examples.patience
 
-/// The clock below it, but a sleep beats twice a second.
-pub layer BeatingClock: std.sys.Clock needs { std.sys.Clock, std.sys.Stdio } {
-    fn sleep(d: std.time.Duration) {
-        let end = std.sys.Clock.now() + (if d.ns < 0 { 0 } else { d.ns.to_u64() })
-        while true {
-            draculea.beat()
-            let now = std.sys.Clock.now()
-            if now >= end { return }
-            std.sys.Clock.sleep(std.time.nanos(std.num.min(end - now, 500_000_000)))
-        }
-    }
-    ..
-}
+pub layer Heart.Father: strigoi.Heart needs { std.sys.Stdio } { fn beat() { draculea.beat() } }
+
+/// The father of this example waits only one second.
+const PULSE: std.time.Duration = std.time.Duration { ns: 300_000_000 }
 
 @derive(Eq, Show)
 struct Busy {}
@@ -37,7 +28,9 @@ priv fn job(dir: str) needs { std.sys.Fs, std.sys.Clock } fails { strigoi.Halt }
 priv fn son(dir: str, how: str) -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Stdio } {
     draculea.beat()
     try {
-        if how == "beating" { provide { BeatingClock } { job(dir)? } } else { job(dir)? }
+        if how == "beating" {
+            provide { Heart.Father } { provide { strigoi.Beating(PULSE) } { job(dir)? } }
+        } else { job(dir)? }
         0
     } catch { halt => { std.sys.Stdio.eprintln("  son: halted: $halt"); 1 } }
 }
