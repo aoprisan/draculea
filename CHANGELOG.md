@@ -4,6 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor ve
 
 ## Unreleased
 
+- Two recipes in the [guide](docs/library.md#recipes), each with an example: beat only while no leikari actor is stuck, and wait longer than `silence`.
 - **May break:** `Fate` has a new case, `.Abdicated`, so a `match` on it needs one more arm.
 - `Watch.final_codes`, and `--final` for `dracul`: exit codes by which a son says that it needs a person, not another life.
 - `dracul --nohup` goes on when the terminal closes.

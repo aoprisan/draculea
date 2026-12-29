@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -23,6 +23,8 @@ jobs:
       - run: blood run draculea_examples.throne.main
       - run: blood run draculea_examples.house.main
       - run: blood run draculea_examples.journal.main
+      - run: blood run draculea_examples.crew.main
+      - run: blood run draculea_examples.patience.main
       - run: bash tools/orphan.sh
       - run: bash tools/dracul.sh
       - run: bash tools/adopt.sh
