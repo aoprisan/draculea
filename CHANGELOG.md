@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
+## Unreleased
+
+- When `dracul` is killed, even with `kill -9`, its program now dies as well, whatever it is written in. Before, only an `heir` did, and the next `dracul` started a second program beside the old one. For this `dracul` runs a small `/bin/sh` as a guard.
+
 ## 0.2.0 (2026-12-29)
 
 - **May break:** `Fate` has a new case, `.Abdicated`, so a `match` on it needs one more arm.

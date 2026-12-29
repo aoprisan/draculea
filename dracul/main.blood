@@ -105,7 +105,7 @@ priv fn command_of(o: Orders, life: u64) -> std.sys.Command needs { std.sys.Env 
 }
 
 /// Reigns until the program is done, exiled or stopped. Gives the exit code.
-priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears, out: Outlet, err: Outlet) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } {
+priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears, out: Outlet, err: Outlet, guard: Guard) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } {
     let lives: u64 = 0
     loop {
         // A new reign for each request, so nothing from the last one counts. Lives are counted on.
@@ -117,11 +117,23 @@ priv fn rule(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ea
         }, { news =>
             match news {
                 .Said { bytes, .. } => out.say(ears, bytes)
-                .Crowned { life, pid } => { lives = earlier + life; err.tell(ears, "life ${earlier + life} begins, pid $pid") }
-                .Died { life, death, lived } => err.tell(ears, "life ${earlier + life} is over after ${ms(lived)} ms: ${describe(death)}")
+                .Crowned { life, pid } => {
+                    // First of all: until the guard knows, nobody would kill this one after the father's death.
+                    let safe = guard.mind(pid.to_u64())
+                    lives = earlier + life
+                    err.tell(ears, "life ${earlier + life} begins, pid $pid")
+                    if !safe { err.tell(ears, "no guard: the program would outlive a kill -9 of its father") }
+                }
+                .Died { life, death, lived } => {
+                    let _ = guard.mind(0)
+                    err.tell(ears, "life ${earlier + life} is over after ${ms(lived)} ms: ${describe(death)}")
+                }
                 .Waiting { life, wait } => err.tell(ears, "life ${earlier + life} in ${ms(wait)} ms")
             }
         })
+        // Not every end is told as a death. The number may soon belong to somebody else, and a slow reader
+        // can keep the father here for long.
+        let _ = guard.mind(0)
         let stopped = ears.asked_at() != 0 || !out.heard()
         if fate is .Ok(.Deposed { .. }) && !stopped && ears.again.swap(false, .SeqCst) {
             err.tell(ears, "restart on request")
@@ -172,7 +184,9 @@ pub fn main() -> u8 {
 priv fn serve(o: Orders, policy: draculea.Policy, watch: draculea.Watch, ears: Ears) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.Clock, std.sys.Stdio, std.sys.Signals, std.sys.Poll } fails { std.sys.IoError } {
     let out = Outlet.open(1)?
     let err = Outlet.open(2) catch { e => { Outlet.close(move out); fail e } }
-    let code = rule(o, policy, watch, ears, out, err)
+    let guard = Guard.open()
+    let code = rule(o, policy, watch, ears, out, err, guard)
+    Guard.close(move guard)
     Outlet.close(move out)
     Outlet.close(move err)
     code

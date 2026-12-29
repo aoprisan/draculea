@@ -35,6 +35,7 @@ Here the program is killed when it writes nothing for five seconds, and restarte
 - `SIGUSR1` restarts the program politely, for example after a new build. That does not count as a death. If the new one cannot be started, `dracul` leaves with 1.
 - `--signal INT` asks the program to leave with another signal than `SIGTERM`. A script that starts `dracul` with `&` makes it and the program ignore `SIGINT` and `SIGQUIT`, so choose another one there.
 - The program finds the number of its life in `DRACUL_LIFE`, starting at 1.
+- If `dracul` itself is killed, even with `kill -9`, the program dies with everything in its process group. A guard sees to it: a small `/bin/sh` beside the program, which you will find in the list of processes. Without `/bin/sh`, or if somebody kills the guard, `dracul` says so and goes on.
 - The exit code is 0 when the program is done or was stopped, 1 when it died too often or nobody reads its output any more, 2 for wrong usage or a program that cannot be started, and 3 when it left with a `--final` code.
 - The program's output passes through. `dracul` itself writes to standard error. If nobody reads for a while, up to 1 MiB waits. After a signal the reader has until the end of `--mercy`, and at least a second, to take the rest. What it leaves is dropped, and `dracul` says how much.
 - With `--nohup` it goes on when the terminal closes. Send its output to a file then, or it stops because nobody reads it.
@@ -92,7 +93,8 @@ Any other program works too, with `Watch { sign: .Output }` or `.None`.
 - **A son's memory is gone after a restart.** What must survive belongs on disk.
 - **A step that was cut off has an unknown outcome.** The father cannot know whether a command went out before the crash.
 - **A beat proves only that the loop turns**, not that its results are right.
-- **Only a son that runs inside `heir` leaves when its father is killed with `kill -9`,** and only if the father watches for `.Beat`. Another program lives on, and a new father would start a second one beside it.
+- **When a father in Blood is killed with `kill -9`, only a son inside `heir` leaves with him,** and only if he watches for `.Beat`. Another program lives on, and a new father would start a second one beside it. `dracul` has a guard against that, see above.
+- **The guard of `dracul` can fail too:** if it is killed together with `dracul`, or if `dracul` dies in the instant between a start and telling the guard. A program that leaves its process group is killed, but not what it started there.
 - **A process that leaves the son's process group escapes**, for example with `setsid`. Daemons do that.
 - **The son's standard input and output belong to the father.** Beats are zero bytes on standard output, so a son must not write binary data there.
 - **`tell` runs in the father's loop.** While it blocks, nobody watches the son. With `dracul` that happens only when the reader of its output is more than 1 MiB behind, and signals are heard even then.

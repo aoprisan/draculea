@@ -241,6 +241,56 @@ case_grandson_dies_with_the_father() {
     gone "$son"
 }
 
+# ---- the guard: any program dies with a father who is killed ----
+# A program that knows nothing of draculea, takes no hint, and has a child. Says who they are.
+stubborn='trap "" TERM HUP INT; sleep 300 & echo "son $$ grandson $!" >&2; while :; do sleep 0.05; done'
+guard_of() { ps -A -o ppid= -o pid= -o args= | sed -n "s/^ *$father  *\([0-9]*\) .*read -r n.*/\1/p"; }
+both_gone() { gone "$son" && gone "$grandson"; }
+# Kills the father and expects the family to go.
+orphan_them() {
+    kill -9 "$father"
+    wait "$father" 2>/dev/null || true
+    if ! within 3 both_gone; then kill -9 "$son" "$grandson"; echo 'the program lives'; return 1; fi
+}
+case_guard_kills_any_program() {
+    start -- sh -c "$stubborn"
+    born
+    guard=$(guard_of)
+    [ -n "$guard" ]
+    orphan_them
+    within 3 gone "$guard"
+}
+case_guard_knows_the_next_life() {
+    start --backoff 0.01 -- sh -c "[ \"\$DRACUL_LIFE\" = 2 ] || exit 1; $stubborn"
+    born
+    orphan_them
+}
+case_guard_acts_while_a_stop_takes_long() {
+    start --mercy 60 -- sh -c "$stubborn"
+    born
+    kill -TERM "$father"; sleep 0.3
+    orphan_them
+}
+case_guard_leaves_with_the_father() {
+    start -- sh -c "$polite"
+    within 5 says "$out" ready
+    guard=$(guard_of)
+    [ -n "$guard" ]
+    # What a terminal or a careless script sends does not end it.
+    kill -HUP "$guard"; kill -INT "$guard"; kill -TERM "$guard"; sleep 0.2
+    alive "$guard"
+    kill -TERM "$father"
+    leaves_with 0
+    gone "$guard" && says "$out" farewell
+}
+case_a_lost_guard_is_reported() {
+    start --backoff 0.3 -- sh -c '[ "$DRACUL_LIFE" = 2 ] || { echo ready; sleep 0.5; exit 1; }'
+    within 5 says "$out" ready
+    kill -9 "$(guard_of)"
+    leaves_with 0
+    says "$err" 'no guard'
+}
+
 # ---- a father that was stopped ----
 case_stopped_father() {
     start --beat --silence 1 -- "$tmp/ancestor"

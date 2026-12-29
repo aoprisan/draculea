@@ -1,0 +1,44 @@
+/// Kills the program when the father dies in a way that he cannot notice himself, as with `kill -9`.
+/// Without it the program would live on, and the next father would start a second one beside it.
+namespace dracul
+
+/// Reads process ids, one a line, and 0 for none. Its input ends when the father does, in whatever way:
+/// then it kills the last one with its whole group. A shell and not `dracul` itself, so that
+/// `pkill -9 dracul` does not take the guard along. For the same reason the name is not in here.
+/// `-s KILL` because `dash` does not take `-KILL --`.
+const SCRIPT: str = r#"trap '' HUP INT QUIT TERM; p=0; while read -r n; do p=$n; done; [ "$p" = 0 ] || kill -s KILL -- "-$p" "$p""#
+
+pub struct Guard { priv shell: std.sync.Mutex<Option<std.sys.IoChild>> }
+
+/// Without a shell there is nobody to guard, and [[Guard.mind]] says so.
+pub fn Guard.open() -> Guard needs { std.sys.Process } {
+    let c = std.sys.command("/bin/sh")
+    c.args = ["-c", SCRIPT.clone()]
+    // A group of its own: what is meant for the father's or the program's must not hit it.
+    let opts = std.sys.SpawnOptions { stdin: .Pipe, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true }
+    let shell: Option<std.sys.IoChild> = match move (try std.sys.spawn_io(c, opts)) { .Ok(child) => .Some(move child), .Err(_) => .None }
+    Guard { shell: std.sync.Mutex.new(move shell) }
+}
+
+/// Tells the guard whom to kill, or nobody with 0. Says whether it could be told.
+pub fn Guard.mind(g: Guard, pid: u64) -> bool needs { std.sys.Process } {
+    let line = "$pid\n"
+    g.shell.with { mut shell =>
+        match move shell.take() {
+            .Some(child) => {
+                let c = move child
+                let told = (try c.write_all(std.bytes.of_str(line))).is_ok()
+                // The compiler cannot see that the place is empty now.
+                match move std.mem.replace(mut shell, .Some(move c)) { .Some(old) => std.sys.IoChild.abort(move old), .None => {} }
+                told
+            }
+            .None => false
+        }
+    }
+}
+
+/// Ends the guard without letting it act. The program must be dead by now.
+pub fn Guard.close(move g: Guard) needs { std.sys.Process } {
+    let Guard { shell } = move g
+    match move std.sync.Mutex.into_inner(move shell) { .Some(child) => std.sys.IoChild.abort(move child), .None => {} }
+}

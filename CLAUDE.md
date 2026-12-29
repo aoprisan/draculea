@@ -14,7 +14,7 @@ Process supervision for Blood. A father process (Dracul) watches, kills and rest
 - `vigil.blood`: what counts as a sign of life, and when a silence is too long. Pure.
 - `lib.blood`: `reign` and everything that touches a process.
 - `son.blood`: `beat` and `heir`, for the son.
-- `dracul/`: the command. A package of its own, because a `main` in the library would need host access wherever it is added.
+- `dracul/`: the command. A package of its own, because a `main` in the library would need host access wherever it is added. `outlet.blood`: output that a slow reader cannot block. `guard.blood`: kills the program when `dracul` is killed.
 - `examples/`: `throne` (one program in both roles), `house` (several sons with leikari), `journal` (strigoi), `crew` (beats that ask leikari first), `patience` (a clock that beats).
 - `docs/library.md`: the guide for users of the library. Change it together with the public API, and compile its code blocks.
 - `tools/adopt.sh`: adds the last commit to an empty project and runs it there.
@@ -43,6 +43,7 @@ Process supervision for Blood. A father process (Dracul) watches, kills and rest
 - A forked `Task` is linear, so `heir` joins it after `Process.exit`, a line that never runs.
 - `$` in a string starts an interpolation. A shell script in a test needs `$$`.
 - `IoChild` reads 8 KiB at a time, fails with `EINTR` in a cancelled scope, and with `TimedOut` for good once `Command.timeout_ns` has passed.
+- `dash` does not take `kill -KILL -- -PID`, only `kill -s KILL -- -PID`. `/bin/kill` takes both.
 - `Process.kill` refuses 0 and negative numbers, so a son needs `/bin/kill` to end its own group.
 - Two closures passed to one call cannot share a captured `let` if one of them writes it. Use an `Atomic`.
 - A locked dependency of a dependency must fit the `caps` of the root package, not only of the member that uses it. That is why `examples` names `kv` directly.
