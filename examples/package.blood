@@ -8,6 +8,6 @@ Package {
         // For journal.blood. strigoi needs kv, and a grant for
         // that would have to pass draculea's own caps, which leave out .Fs on purpose.
         Dep { name: "kv", source: .Blood, caps: [.Fs] }
-        Dep { name: "strigoi", source: .Git { url: "https://github.com/aoprisan/strigoi.git", tag: "v0.3.0", path: "lib" }, caps: [.Clock, .Fs] }
+        Dep { name: "strigoi", source: .Git { url: "https://github.com/aoprisan/strigoi.git", tag: "v0.6.0", path: "lib" }, caps: [.Clock, .Fs, .Random] }
     ]
 }
