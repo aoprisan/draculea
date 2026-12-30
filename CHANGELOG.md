@@ -2,6 +2,10 @@
 
 Versions follow [Semantic Versioning](https://semver.org). Before 1.0 a minor version may break something; it says so here.
 
+## Not released yet
+
+For Blood 0.0.28. The library and `dracul` are the same as in 0.3.2.
+
 ## 0.3.2 (2026-12-30)
 
 For Blood 0.0.27. The library and `dracul` are the same as in 0.3.1.
