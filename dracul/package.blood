@@ -1,6 +1,6 @@
 Package {
     name: "dracul"
-    version: "0.3.1"
+    version: "0.3.2"
     entry: "dracul.main"
     caps: [.Clock, .Env, .Process, .Scheduler, .Stdio]
     deps: [Dep { name: "draculea", source: .Path { path: ".." }, caps: [.Clock, .Process, .Scheduler, .Stdio] }]

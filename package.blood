@@ -1,6 +1,6 @@
 Package {
     name: "draculea"
-    version: "0.3.1"
+    version: "0.3.2"
     caps: [.Clock, .Process, .Scheduler, .Stdio]
     test_deps: [Dep { name: "verify", source: .Blood }]
 }
