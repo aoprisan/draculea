@@ -43,10 +43,10 @@ Here the program is killed when it writes nothing for five seconds, and restarte
 
 ## In Blood
 
-With Blood 0.0.28, in your project:
+With Blood 0.0.30, in your project:
 
 ```sh
-blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.3.3 --caps Clock,Process,Scheduler,Stdio
+blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.3.4 --caps Clock,Process,Scheduler,Stdio
 ```
 
 The father:

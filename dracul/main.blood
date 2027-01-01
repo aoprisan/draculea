@@ -3,7 +3,7 @@ namespace dracul
 
 /// Keep a program alive: kill it when it hangs, restart it when it dies
 @derive(cli.Command)
-@cli.Command(name: "dracul", version: "0.3.3", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program, 3 the program left with a --final code.\nSIGTERM, SIGINT, SIGQUIT and, without --nohup, SIGHUP stop the program politely.\nSIGUSR1 restarts it politely, which does not count as a death.\nThe program finds the number of its life in DRACUL_LIFE.")
+@cli.Command(name: "dracul", version: "0.3.4", after_help: "Exit code: 0 done or stopped, 1 exiled (too many deaths), 2 wrong usage or no such program, 3 the program left with a --final code.\nSIGTERM, SIGINT, SIGQUIT and, without --nohup, SIGHUP stop the program politely.\nSIGUSR1 restarts it politely, which does not count as a death.\nThe program finds the number of its life in DRACUL_LIFE.")
 struct Orders {
     @cli.Command(help: "Kill the program when it writes nothing for this long (default: never)", value_name: "SECONDS")
     silence: Option<f64>,

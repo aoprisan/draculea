@@ -16,10 +16,10 @@ The program that watches is the **father**, the program it runs is the **son**. 
 
 ## A complete program
 
-Add the library, with Blood 0.0.28:
+Add the library, with Blood 0.0.30:
 
 ```sh
-blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.3.3 --caps Clock,Process,Scheduler,Stdio
+blood pkg add https://github.com/aoprisan/draculea.git --name=draculea --tag=v0.3.4 --caps Clock,Process,Scheduler,Stdio
 ```
 
 This program plays both roles: it starts itself again as its own son. The first life fails at job 3, the second one finishes.
